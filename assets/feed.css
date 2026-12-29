@@ -98,3 +98,93 @@ body:has(dialog[open]){overflow:hidden}
 .thumb-women img{left:-8px}
 @media(max-width:1090px){.thumb img{top:-67px}}
 @media(min-width:936px){:root{--card:clamp(407px,54svh,568px)}.layout{padding-top:20px}.toolbar{margin-bottom:12px}.cardhead{padding:10px 15px}}
+
+/* Mobile reader. The scrolling surface excludes persistent navigation.
+   Percentage-height posts follow the actual space left by the browser bars. */
+.toggle button[data-mode=swipe],.position,#choose-topic{display:none}
+@media(max-width:705px){
+ .likeburst{position:absolute;inset:0;pointer-events:none;display:grid;place-items:center;color:white;animation:heart-pop 650ms ease-out both}
+ .likeburst svg{width:86px;height:86px;fill:currentColor;filter:drop-shadow(0 4px 15px #74162988)}
+ @keyframes heart-pop{0%{opacity:0;transform:scale(.45)}25%{opacity:1;transform:scale(1.1) rotate(-7deg)}60%{opacity:1;transform:scale(.98)}100%{opacity:0;transform:translateY(-20px) scale(.78)}}
+ .poster img,.poster picture{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+ .poster{touch-action:pan-y pinch-zoom}
+ .tile{scroll-margin-top:calc(var(--head) + 10px)}
+}
+@media(max-width:705px) and (min-height:480px){
+ .toggle button[data-mode=swipe]{display:grid}
+ .toggle button{width:38px;height:31px}
+ .toggle button.active{color:var(--orange)}
+ body.swiping{
+  --head:54px;
+  height:100vh;height:100dvh;min-height:0;
+  display:flex;flex-flow:column;overflow:hidden;overscroll-behavior-y:none;
+  background:white;
+ }
+ .swiping header,.swiping #dock{position:relative;flex:none;background:white;backdrop-filter:none}
+ .swiping header{padding-top:env(safe-area-inset-top)}
+ .swiping #dock{border-top:1px solid var(--line)}
+ .swiping .layout,.swiping main{flex:1 1 0;display:flex;flex-flow:column;min-height:0;min-width:0;padding:0;width:100%;gap:0}
+ .swiping.searching .layout{padding-top:52px}
+ .swiping .toolbar{flex:none;height:45px;margin:0;padding:0 13px;border-bottom:1px solid var(--line)}
+ .swiping .toolbar h1{font-size:17px}
+ .swiping.topic-picker h1{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden}
+ .swiping #choose-topic:not([hidden]){display:flex;gap:6px;align-items:center;font-size:16px;font-weight:700;letter-spacing:-.4px;min-height:40px}
+ #choose-topic svg{height:16px;width:16px;stroke-width:2.25}
+ .swiping .toggle{padding:0;background:none;gap:2px;border:none}
+ .swiping .toggle button{width:39px;height:35px;border-radius:9px}
+ .swiping .toggle button.active{background:var(--soft);box-shadow:none}
+ .swiping .toggle svg{width:20px;height:20px}
+ .swiping #chips{display:none}
+ .swiping #feed{
+  min-height:0;flex:1 1 0;overflow-y:auto;overflow-x:hidden;
+  scroll-snap-type:y mandatory;overscroll-behavior-y:contain;
+  -webkit-overflow-scrolling:touch;scrollbar-width:none;overflow-anchor:none;
+  touch-action:pan-y pinch-zoom;container-type:size;
+ }
+ .swiping #feed::-webkit-scrollbar{display:none}
+ .swiping .post{
+  display:flex;flex-direction:column;align-items:stretch;justify-content:center;
+  height:100%;width:100%;margin:0;scroll-margin:0;scroll-snap-align:start;
+  scroll-snap-stop:always;border:0;border-radius:0;box-shadow:none;overflow:hidden;
+ }
+ .swiping .cardhead{flex:none;padding:5px 11px 5px 14px;min-height:50px}
+ .swiping .identity{margin-right:auto;min-width:0;gap:10px}
+ .swiping .identity>span:last-child{min-width:0}
+ .swiping .tiny,.swiping .identity b{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;max-width:53vw}
+ .swiping .position{display:block;font-size:12px;line-height:1;font-weight:500;font-variant-numeric:tabular-nums;color:#5b6472;padding:5px 9px;white-space:nowrap}
+ .swiping .poster{flex:0 1 auto;min-height:0;height:auto;aspect-ratio:4/5;display:grid;place-items:center;grid-template:100% / 100%;width:100%;padding:0}
+ .swiping .poster img{height:100%;width:100%;display:block;object-fit:contain;object-position:center}
+ .swiping .actionline{flex:none;min-height:45px;padding:0 10px}
+ .swiping .actions{gap:0}
+ .swiping .action{height:43px;width:43px;flex:none}
+ .swiping .actions .action svg{width:24px;height:24px}
+ .swiping .read{height:43px;white-space:nowrap}
+ .swiping .caption{flex:none;padding:0 15px;margin:1px 0 8px;line-height:1.38;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+ .swiping .caption strong{font-size:14px}
+ .swiping .caption{cursor:pointer}
+ @container (min-height:665px){
+  .swiping .caption{-webkit-line-clamp:3;margin-bottom:14px}
+  .swiping .cardhead{padding-block:9px}
+  .swiping .actionline{min-height:51px}
+ }
+ @container (max-height:550px){
+  .swiping .caption{-webkit-line-clamp:1;margin-bottom:6px;font-size:13px}
+  .swiping .cardhead{padding-block:0;min-height:42px}
+  .swiping .round{width:31px;height:31px}
+  .swiping .tiny{font-size:11px}
+ }
+ @container (max-height:425px){
+  .swiping .caption{display:none}
+ }
+ .topicsheet{width:100%;max-width:535px;margin:auto auto 0;border-radius:22px 22px 0 0;padding-bottom:env(safe-area-inset-bottom)}
+ .topicsheet .dialogbody{padding-top:4px}
+ .topicsheet .dialogline{padding:12px 4px}
+ .swiping #notice{bottom:calc(65px + env(safe-area-inset-bottom))}
+}
+@media(max-width:355px) and (min-height:480px){
+ .swiping .actionline{padding:0 5px}
+ .swiping .action{width:39px}
+ .swiping .read{font-size:13px}
+ .swiping .position{padding-inline:3px}
+ .swiping .tiny{max-width:49vw}
+}
