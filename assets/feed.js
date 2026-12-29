@@ -157,7 +157,97 @@ function resumeViewing(){
 document.addEventListener('visibilitychange',()=>{stopWatching();if(!document.hidden)resumeViewing()});
 window.addEventListener('storage',e=>{if(e.key===seenKey||e.key===null){loadSeen();syncSeen()}});
 panel.addEventListener('close',()=>{if(!panel.open){panel.className='';resumeViewing()}});
+const less=read('less');
+const monthKey=p=>p.date.slice(0,7);
+const monthName=m=>new Date(m+'-01T12:00:00').toLocaleDateString('en-GB',{month:'long',year:'numeric'});
+const months=[...new Set(posts.map(monthKey))].sort().reverse();
+function priority(p){
+ const end=p.priorityUntil||p.events.map(e=>e[0]).sort().at(-1);
+ if(end&&end<today)return 0;
+ return p.priority==='Critical'?2:p.priority==='Important'?1:0;
+}
+function labelPriority(p){
+ const level=priority(p);
+ return level?'<span class="priority level'+level+'">'+(level===2?'Critical':'Important')+'</span>':'';
+}
+// Rank a snapshot so that reacting to a poster never moves the next or previous target.
+function ordered(items,personal=true){
+ const affinity=new Map();
+ for(const p of posts){
+  const id=key(p);
+  const weight=less.has(id)?-4:(groups.Liked.has(id)?3:0)+(groups.Saved.has(id)?5:0);
+  affinity.set(p.topic,(affinity.get(p.topic)||0)+weight);
+ }
+ const score=p=>personal?(affinity.get(p.topic)||0):0;
+ const tier=p=>priority(p)||((personal&&less.has(key(p)))?-1:0);
+ return items.slice().sort((a,b)=>Number(!!seenAt(a))-Number(!!seenAt(b))||
+  tier(b)-tier(a)||score(b)-score(a)||b.date.localeCompare(a.date));
+}
+const feedback=document.createElement('div');
+feedback.id='reactionNotice';feedback.hidden=true;
+feedback.innerHTML='<span role="status"></span><button type="button">Undo</button>';
+let feedbackTimer;
+function dismissReaction(){clearTimeout(feedbackTimer);feedback.hidden=true}
+function showReaction(text,undo){
+ dismissReaction();
+ const host=$('#reader').open?$('#reader'):document.body;
+ host.append(feedback);
+ feedback.hidden=false;feedback.querySelector('span').textContent=text;
+ feedback.querySelector('button').onclick=()=>{dismissReaction();undo()};
+ feedbackTimer=setTimeout(dismissReaction,5500);
+}
+function applyChoice(p,kind,force=true){
+ const id=key(p),liked=groups.Liked,saved=groups.Saved;
+ const sets=kind==='Saved'?[saved]:[liked,less];
+ const before=sets.map(s=>s.has(id));
+ const target=kind==='Saved'?saved:kind==='Liked'?liked:less;
+ const enable=force||!target.has(id);
+ if(enable){target.add(id);if(target===liked)less.delete(id);if(target===less)liked.delete(id)}
+ else target.delete(id);
+ function commit(){
+  let ok=true;
+  for(const s of sets){
+   const field=s===liked?'liked':s===less?'less':'saved';
+   try{localStorage.setItem('snd-v1-'+field,JSON.stringify([...s]))}catch{ok=false}
+  }
+  if(!viewer.isOpen()&&(page==='Liked'||page==='Saved'))render(id);
+  else updateMarks();
+  viewer.refreshMarks();
+  return ok;
+ }
+ const ok=commit();
+ if(sets.every((s,i)=>s.has(id)===before[i])){
+  if(!feedback.hidden&&feedback.dataset.id===id)return;
+  dismissReaction();
+  const msg=kind==='Liked'?'Already liked':kind==='Saved'?'Already saved':'Already marked not interested';
+  if(viewer.isOpen())viewer.notify(msg);else toast(msg);
+  return;
+ }
+ const label=kind==='Less'?(enable?'Not interested':'Preference removed'):kind==='Saved'?(enable?'Saved':'Removed from saved'):(enable?'Liked':'Like removed');
+ feedback.dataset.id=id;
+ showReaction(label+(ok?'':' · this session only'),()=>{
+  sets.forEach((s,i)=>before[i]?s.add(id):s.delete(id));commit();
+ });
+}
+function swipeChoice(x,y,width){
+ if(Math.abs(x)<Math.max(52,Math.min(100,width*.18))||Math.abs(x)<Math.abs(y)*1.45)return '';
+ return x>0?'Liked':'Less';
+}
+function reactionEffect(el,kind){
+ if(!el?.animate||matchMedia('(prefers-reduced-motion: reduce)').matches||$('#reader').classList.contains('effects-off'))return;
+ const side=kind==='Liked'?1:kind==='Less'?-1:0;
+ el.animate([{transform:'none',opacity:1},{transform:'translateX('+side*7+'%) rotate('+side*2+'deg) scale(.94)',opacity:side<0 ? .42 : .95},{transform:'none',opacity:1}],{duration:480,easing:'ease-out'});
+}
+window.addEventListener('storage',e=>{
+ for(const [name,group] of [['liked',groups.Liked],['saved',groups.Saved],['less',less]]){
+  if(e.key!==null&&e.key!=='snd-v1-'+name)continue;
+  group.clear();for(const value of read(name))group.add(value);
+  updateMarks();viewer.refreshMarks();
+ }
+});
+
 function openLibrary(){
+ dismissReaction();
  stopWatching();watcher?.disconnect();
  let section='All',limit=30;
  panel.className='library';
@@ -166,34 +256,55 @@ function openLibrary(){
  <div class="libTabs"></div>
  <div class="libFind"><label>${icon('search')}<input type="search" id="libQuery" aria-label="Search posters" placeholder="Search"></label>
  <select id="libTopic" aria-label="Filter by topic"><option value="">All topics</option>${topics.map(t=>'<option>'+esc(t)+'</option>').join('')}</select></div>
- <div class="libLine"><span role="status" id="libSummary"></span><select id="libSort" aria-label="Sort posters"><option value="recent">Newest first</option><option value="old">Oldest first</option><option value="viewed">Last viewed</option></select></div>
+ <div class="archiveRow">
+ <select id="libMonth" aria-label="Monthly archive by publication date"><option value="">All months</option>${months.map(m=>'<option value="'+m+'">'+monthName(m)+'</option>').join('')}</select>
+ <select id="libFocus" aria-label="Priority or interest"><option value="">All posts</option><option value="must">Must read</option><option value="critical">Critical</option><option value="important">Important</option><option value="regular">Regular</option><option value="liked">Liked</option><option value="less">Not interested</option></select>
+ </div><div id="monthStats"><span></span><progress max="1" value="0"></progress></div>
+ <div class="libLine"><span role="status" id="libSummary"></span><select id="libSort" aria-label="Sort posters"><option value="priority">Priority first</option><option value="interest">My interests</option><option value="recent">Newest first</option><option value="old">Oldest first</option><option value="viewed">Last viewed</option></select></div>
  </div><div class="libList"></div>
  <div class="libFoot"><span></span><button type="button" id="clearViews">Clear history</button></div>`;
  const query=$('#libQuery'),type=$('#libTopic'),sort=$('#libSort'),box=$('.libList'),clear=$('#clearViews');
+ const month=$('#libMonth'),focus=$('#libFocus');
  function results(reset=true){
   if(reset){limit=30;box.scrollTop=0}
   const words=query.value.toLowerCase().trim().split(/\s+/).filter(Boolean);
-  const filtered=posts.filter(p=>(!type.value||type.value===p.topic)&&words.every(w=>[p.title,p.topic,p.caption,p.more,p.issuer,date(p.date),JSON.stringify(p.events)].join(' ').toLowerCase().includes(w)));
+  const pool=posts.filter(p=>!month.value||monthKey(p)===month.value);
+  const viewedCount=pool.filter(seenAt).length;
+  $('#monthStats span').textContent=(month.value?monthName(month.value):'All months')+' · '+viewedCount+' of '+pool.length+' seen';
+  $('#monthStats progress').max=pool.length||1;$('#monthStats progress').value=viewedCount;
+  const matches=p=>{
+   switch(focus.value){
+    case 'must':return priority(p)>0;
+    case 'critical':return priority(p)===2;
+    case 'important':return priority(p)===1;
+    case 'regular':return priority(p)===0;
+    case 'liked':return groups.Liked.has(key(p));
+    case 'less':return less.has(key(p));
+    default:return true;
+   }
+  };
+  const filtered=pool.filter(p=>matches(p)&&(!type.value||type.value===p.topic)&&words.every(w=>[p.title,p.topic,p.caption,p.more,p.issuer,date(p.date),JSON.stringify(p.events)].join(' ').toLowerCase().includes(w)));
   const sets={All:filtered,Unseen:filtered.filter(p=>!seenAt(p)),Seen:filtered.filter(seenAt),Saved:filtered.filter(p=>groups.Saved.has(key(p)))};
-  const rows=sets[section].slice();
-  if(sort.value==='viewed')rows.sort((a,b)=>seenAt(b)-seenAt(a));
+  let rows=sets[section].slice();
+  if(sort.value==='priority'||sort.value==='interest')rows=ordered(rows,sort.value==='interest');
+  else if(sort.value==='viewed')rows.sort((a,b)=>seenAt(b)-seenAt(a));
   else if(sort.value==='old')rows.sort((a,b)=>a.date.localeCompare(b.date));
   else rows.sort((a,b)=>b.date.localeCompare(a.date));
   const tabs=$('.libTabs');
   tabs.innerHTML=Object.keys(sets).map(k=>`<button aria-pressed="${section===k}" data-scope="${k}">${k} <small>${sets[k].length}</small></button>`).join('');
   tabs.querySelectorAll('button').forEach(b=>b.onclick=()=>{
-   section=b.dataset.scope;sort.value=section==='Seen'?'viewed':'recent';results();
+   section=b.dataset.scope;sort.value=section==='Seen'?'viewed':'priority';results();
    tabs.querySelector('[aria-pressed=true]').focus({preventScroll:true});
   });
   $('#libSummary').textContent=rows.length+' poster'+(rows.length===1?'':'s');
-  $('.libFoot span').textContent=sessionOnly?'History lasts for this session.':'Viewing history stays in this browser.';
+  $('.libFoot span').textContent=sessionOnly?'History lasts for this session.':'History and interests stay in this browser.';
   clear.hidden=!posts.some(seenAt);
   box.innerHTML=rows.slice(0,limit).map(p=>{
    const viewed=seenAt(p);
    const thumb=(!p.embedded&&(smaller.has(p.revision)||!p.update))?'assets/small/'+p.revision+'.webp':image(p);
    const stamp=viewed?'Viewed '+new Date(viewed).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'}):date(p.date);
-   return `<button class="libItem" data-pick="${key(p)}"><img alt="" loading="lazy" src="${thumb}"><span><small>${esc(p.topic)} · ${stamp}</small><strong>${esc(p.title)}</strong></span><span class="readFlag ${viewed?'seen':''}">${viewed?'✓ Seen':'Unseen'}</span></button>`;
-  }).join('')||'<p class="libEmpty">'+(words.length||type.value?'No matches. Try another topic or search.':section==='Seen'?'Posters you view will appear here.':section==='Saved'?'Bookmark a poster to find it here.':'You’re all caught up. Choose Seen to revisit a poster.')+'</p>';
+   return `<button class="libItem" data-pick="${key(p)}"><img alt="" loading="lazy" src="${thumb}"><span><small>${labelPriority(p)}${esc(p.topic)} · ${stamp}</small><strong>${esc(p.title)}</strong></span><span class="readFlag ${viewed?'seen':''}">${viewed?'✓ Seen':'Unseen'}</span></button>`;
+  }).join('')||'<p class="libEmpty">'+(words.length||type.value||focus.value||month.value?'No matches. Try another topic or search.':section==='Seen'?'Posters you view will appear here.':section==='Saved'?'Bookmark a poster to find it here.':'You’re all caught up. Choose Seen to revisit a poster.')+'</p>';
   box.querySelectorAll('[data-pick]').forEach(b=>b.onclick=()=>{
    panel.close();pausedId='';viewer.start(get(b.dataset.pick),false,rows);
   });
@@ -207,7 +318,7 @@ function openLibrary(){
   pausedId=$('#reader').open?$('#readFlag').dataset.seen:currentId();
   seen.clear();saveSeen();syncSeen();results();
  };
- query.oninput=type.onchange=sort.onchange=()=>results();
+ query.oninput=type.onchange=month.onchange=focus.onchange=sort.onchange=()=>results();
  results();panel.showModal();panel.scrollTop=0;
  $('.libTabs button').focus({preventScroll:true});
 }
@@ -231,11 +342,11 @@ function stories(exclude){
 }
 function imageTag(p,i){return `<img draggable="false" src="${displayImage(p)}" width="1600" height="2000" alt="${esc(p.title)}" loading="${i<2?'eager':'lazy'}" fetchpriority="${i===0?'high':'auto'}" decoding="async">`}
 function item(p,i){
- const badge='<span class="readFlag" data-seen="'+key(p)+'"></span>';
+ const badge=labelPriority(p)+'<span class="readFlag" data-seen="'+key(p)+'"></span>';
  if(mode==='grid')return `<button class="tile" aria-label="${esc(p.title)}" data-jump="${key(p)}">${imageTag(p,i)}${badge}<strong>${esc(p.title)}</strong></button>`;
  return `<article class="post" data-id="${key(p)}" aria-label="${esc(p.title)}" style="${tint(p)}">
  <div class="cardhead"><button class="identity" data-filter="${esc(p.topic)}"><span class="round">${icon(topic(p.topic)[0])}</span><span style="text-align:left"><b>${esc(p.topic)}</b><span class="tiny">${esc(p.issuer)} · ${date(p.date)}</span></span></button>
- ${badge}<span class="position" aria-label="Post ${i+1} of ${visible.length}">${i+1} / ${visible.length}</span>${act('more','more','Post options')}</div>
+ <span class="cardFlags">${badge}</span><span class="position" aria-label="Post ${i+1} of ${visible.length}">${i+1} / ${visible.length}</span>${act('more','more','Post options')}</div>
  <button class="poster" data-op="zoom" title="Open full-size infographic" aria-label="Enlarge ${esc(p.title)}">${imageTag(p,i)}</button>
  <div class="actionline"><div class="actions">${act('like','heart','Like','heart')}${act('share','share','Share post')}${act('save','save','Save','save')}${act('zoom','expand','Full screen')}</div>
  <button class="read" data-op="read">Read details ${icon('arrow')}</button></div>
@@ -300,15 +411,7 @@ function jump(id){
   el.querySelector('.poster').focus({preventScroll:true});
  }
 }
-function toggle(p,k){
- const s=groups[k];if(s.has(key(p)))s.delete(key(p));else s.add(key(p));
- let ok=true;try{localStorage.setItem('snd-v1-'+k.toLowerCase(),JSON.stringify([...s]))}catch{ok=false}
- toast((s.has(key(p))?k:'Removed from '+k)+(ok?'':' for this session'));
- if(page===k){
-  const i=visible.indexOf(p);
-  render(key(visible[i+1]||visible[i-1]||p));
- }else updateMarks();
-}
+function toggle(p,k){applyChoice(p,k,false)}
 function sportDetail(){
  const s=sports,ul=items=>'<ul>'+items.map(i=>'<li>'+esc(i)+'</li>').join('')+'</ul>';
  return '<p><b>'+esc(s.eventDate)+' · '+esc(s.eventTime)+'</b><br>'+esc(s.venue)+'</p><h4>How to enter</h4>'+ul(s.registration)+
@@ -318,6 +421,7 @@ function sportDetail(){
 }
 function openPanel(p,type){
  if(type==='zoom'){viewer.start(p);return}
+ dismissReaction();
  activePost=p;
  let title='',html='';
  const revised=p.id==='women';
@@ -339,7 +443,7 @@ function openPanel(p,type){
    title='Share this post';
    html='<p>'+esc(p.title)+'</p><a class="posterURL" href="'+publicLink+'">'+publicLink+'</a>'+option('copy','link',copyLabel)+(navigator.share?option('native','share','Share via…'):'')+ext('https://wa.me/?text='+encodeURIComponent(p.title+'\n'+publicLink),'wa','Share on WhatsApp')+download;
   }else{
-   title='Post options';html=update+option('copy','link',copyLabel)+download+source+option('read','doc','Read story details');
+   title='Post options';html='<p class="gestureNotes">On touchscreens, swipe right to like or left for less of a topic. Hold to save. Swipe up or down to change posters.</p>'+option('interest','heart',groups.Liked.has(key(p))?'Remove like':'Interested · Like')+option('less','minus',less.has(key(p))?'Undo not interested':'Not interested')+update+option('copy','link',copyLabel)+download+source+option('read','doc','Read story details');
   }
   html='<div class="dialogbody">'+html+'</div>';
  panel.className='';
@@ -388,6 +492,38 @@ $('#choose-topic').onclick=()=>{
 };
 let tapTimer=null,postTapped=null;
 function cancelTap(){clearTimeout(tapTimer);tapTimer=null;postTapped=null}
+let touchFeed=null,feedHold=0,preventTapUntil=0,feedHeld=false;
+function dropTouch(){clearTimeout(feedHold);touchFeed=null}
+feeds.addEventListener('pointerdown',e=>{
+ dropTouch();
+ if(e.pointerType!=='touch'||!e.isPrimary)return;
+ const poster=e.target.closest('.poster');
+ if(!poster)return;
+ const p=get(poster.closest('article').dataset.id);
+ feedHeld=false;touchFeed={p,poster,id:e.pointerId,x:e.clientX,y:e.clientY};
+ feedHold=setTimeout(()=>{
+  feedHeld=true;preventTapUntil=performance.now()+600;cancelTap();dropTouch();
+  applyChoice(p,'Saved');reactionEffect(poster,'Saved');
+ },550);
+});
+feeds.addEventListener('pointermove',e=>{
+ if(!touchFeed||e.pointerId!==touchFeed.id)return;
+ if(Math.hypot(e.clientX-touchFeed.x,e.clientY-touchFeed.y)>10)clearTimeout(feedHold);
+});
+feeds.addEventListener('pointercancel',dropTouch);
+feeds.addEventListener('pointerup',e=>{
+ if(feedHeld){feedHeld=false;preventTapUntil=performance.now()+500}
+ const t=touchFeed;dropTouch();if(!t||e.pointerId!==t.id)return;
+ const choice=swipeChoice(e.clientX-t.x,e.clientY-t.y,t.poster.clientWidth);
+ if(!choice)return;
+ cancelTap();preventTapUntil=performance.now()+500;
+ applyChoice(t.p,choice);reactionEffect(t.poster,choice);
+});
+feeds.addEventListener('click',e=>{
+ if(e.detail&&e.target.closest('.poster')&&performance.now()<preventTapUntil){e.preventDefault();e.stopPropagation()}
+},true);
+feeds.addEventListener('contextmenu',e=>{if(e.target.closest('.poster')&&(touchFeed||performance.now()<preventTapUntil))e.preventDefault()});
+
 function photoTap(p,post){
  if(postTapped===post){
   cancelTap();
@@ -425,6 +561,7 @@ document.addEventListener('click',e=>{
  case 'save':toggle(p,'Saved');break;case 'like':toggle(p,'Liked');break;
  case 'close':panel.close();break;
  case 'share':case 'more':case 'read':case 'zoom':openPanel(p,d.op);break;
+ case 'interest':case 'less':panel.close();applyChoice(p,d.op==='less'?'Less':'Liked',false);break;
  case 'copy':copyLink(p);break;
  case 'native':navigator.share({title:p.title,url:shareLink(p)}).catch(e=>{if(e.name!=='AbortError')copyLink(p)});break;
 
@@ -1005,12 +1142,13 @@ const viewer=(()=>{
   $('#storyCount').innerHTML='<b>'+format(index+1)+'</b><span>/</span>'+format(list.length);
   $('#storyCount').setAttribute('aria-label','Poster '+(index+1)+' of '+list.length+'. '+story.title);
   $('#storyTopic').textContent=story.topic;
+  $('#storyDate').innerHTML=labelPriority(story)+esc(story.issuer+' · '+date(story.date));
   $('#readFlag').dataset.seen=key(story);syncSeen();
-  $('#storyDate').textContent=story.issuer+' · '+date(story.date);
+
   $('.meter div').style.width=(index+1)*100/list.length+'%';
   dlg.style.setProperty('--glow',colors[story.topic]||'52,119,150');
   $('#previous').disabled=index===0;$('#next').disabled=index===list.length-1;
-  $('.swipehint').textContent=list.length===1?'Tap to zoom':index===list.length-1?'Swipe down for previous':'Swipe up for next';
+  $('.swipehint').textContent='← Not interested   ·   ↕ Posters   ·   Like →';
   button('#rSave',saved?'Remove from Saved':'Save',saved);
   button('#rLike',liked?'Remove from Liked':'Like',liked);
   preload=[list[index-1],list[index+1]].filter(Boolean).map(p=>{
@@ -1307,7 +1445,7 @@ const viewer=(()=>{
  }
  async function move(dir){
   if(!dlg.open||panel.open||travelling)return;
-  clearTap();
+  cancelHold();resetCue();if(swipe)ignoreTap=true;clearTap();
   const next=index+dir;
   if(next<0||next>=list.length){
    message(next<0?'First poster':'Last poster · Browse to see more',1350);return;
@@ -1337,6 +1475,7 @@ const viewer=(()=>{
   }
  }
  function start(p,initial=false,collection=null){
+  dismissReaction();cancelHold();resetCue();
   cancelTap();clearTap();clearMotion();message('');
   const alreadyOpen=dlg.open;
   watcher?.disconnect();stopWatching();pausedId='';
@@ -1361,6 +1500,7 @@ const viewer=(()=>{
  }
  function exit(fromBack=false){
   if(!dlg.open)return;
+  dismissReaction();cancelHold();resetCue();
   const story=current();generation++;travelling=false;clearTap();clearMotion();message('');
   stopWatching();fx.close();pointers.clear();preload=[];dlg.close();print.replaceChildren();cover.content='#ffffff';
   if(hasHistory&&!fromBack)history.back();
@@ -1377,16 +1517,9 @@ const viewer=(()=>{
    card.querySelector('[data-op="zoom"].action')?.focus({preventScroll:true});
   }
  }
- function mark(k){
-  const s=groups[k],id=key(current());
-  if(s.has(id))s.delete(id);else s.add(id);
-  let persistent=true;
-  try{localStorage.setItem('snd-v1-'+k.toLowerCase(),JSON.stringify([...s]))}catch{persistent=false}
-  if(k==='Saved'||!persistent)message((s.has(id)?k:'Removed from '+k)+(persistent?'':' for this session'));
-  updateMarks();refresh();
- }
+ function mark(k){applyChoice(current(),k,false)}
  function like(){
-  if(!groups.Liked.has(key(current())))mark('Liked');
+  applyChoice(current(),'Liked');
   const burst=document.createElement('span');burst.className='popLike';burst.innerHTML=icon('heart');stage.append(burst);
   if(!reduce.matches&&fx.enabled()&&burst.animate){
    const ring=document.createElement('span');ring.className='stamp';stage.append(ring);
@@ -1410,13 +1543,24 @@ const viewer=(()=>{
  function pinchData(){
   const [a,b]=pointers.values();return {gap:Math.max(1,Math.hypot(a.x-b.x,a.y-b.y)),x:(a.x+b.x)/2,y:(a.y+b.y)/2};
  }
+ let hold=0;
+ const cue=$('#swipeCue');
+ function cancelHold(){clearTimeout(hold)}
+ function resetCue(){cue.hidden=true;cue.textContent=''}
+ stage.addEventListener('contextmenu',e=>{if(swipe?.touch)e.preventDefault()});
  stage.addEventListener('pointerdown',e=>{
   if(travelling||e.button!==0)return;
-  stage.setPointerCapture(e.pointerId);
+  cancelHold();resetCue();stage.setPointerCapture(e.pointerId);
   pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
   if(pointers.size===1){
    ignoreTap=false;
-   swipe={x:e.clientX,y:e.clientY,dx,dy,zoom,poster:print.contains(e.target),time:performance.now()};
+   swipe={touch:e.pointerType==='touch',x:e.clientX,y:e.clientY,dx,dy,zoom,poster:print.contains(e.target),time:performance.now()};
+   if(swipe.touch&&swipe.poster&&zoom===1){
+    hold=setTimeout(()=>{
+     if(!dlg.open||panel.open||travelling||pointers.size!==1||!swipe||document.hidden)return;
+     clearTap();ignoreTap=true;applyChoice(current(),'Saved');reactionEffect(print,'Saved');
+    },550);
+   }
   }else{
    clearTap();ignoreTap=true;initialPinch={...pinchData(),zoom};
   }
@@ -1430,11 +1574,17 @@ const viewer=(()=>{
   }
   if(ignoreTap)return;
   const x=e.clientX-swipe.x,y=e.clientY-swipe.y;
-  if(Math.hypot(x,y)>8)clearTap();
+  if(Math.hypot(x,y)>8){clearTap();cancelHold()}
+  if(swipe.touch&&swipe.zoom===1){
+   const kind=swipeChoice(x,y,w);
+   if(!kind)resetCue();
+   else{cue.hidden=false;cue.dataset.kind=kind;cue.textContent=kind==='Liked'?'♥ Like':'− Not interested'}
+  }
   if(zoom>1){dx=swipe.dx+x;dy=swipe.dy+y;transform()}
  });
  function endPointer(e){
   if(!pointers.delete(e.pointerId))return;
+  cancelHold();resetCue();
   if(e.type!=='pointerup')ignoreTap=true;
   if(pointers.size||!swipe)return;
   const s=swipe;swipe=null;if(ignoreTap||travelling)return;
@@ -1442,6 +1592,16 @@ const viewer=(()=>{
   const verticalGesture=Math.abs(y)>Math.abs(x);
   if(distance<9&&s.poster&&performance.now()-s.time<600){tap(e.clientX,e.clientY);return}
   if(s.zoom>1||distance<Math.min(55,Math.max(28,(verticalGesture?h:w)*.068)))return;
+  if(s.touch){
+   if(Math.abs(x)>Math.abs(y)){
+    const choice=swipeChoice(x,y,w);
+    if(choice==='Liked')like();
+    if(choice==='Less')applyChoice(current(),'Less');
+    if(choice)reactionEffect(print,choice);
+    return;
+   }
+   if(Math.abs(y)<Math.abs(x)*1.15)return;
+  }
   move((verticalGesture?y:x)<0?1:-1);
  }
  ['pointerup','pointercancel','lostpointercapture'].forEach(n=>stage.addEventListener(n,endPointer));
@@ -1482,7 +1642,12 @@ const viewer=(()=>{
  new ResizeObserver(fit).observe(stage);
  window.addEventListener('resize',fit);
  panel.addEventListener('close',()=>{if(dlg.open)fit()});
- return {start,isOpen:()=>dlg.open,exit};
+ return {start,isOpen:()=>dlg.open,exit,notify:message,refreshMarks(){
+  if(!dlg.open)return;
+  const liked=groups.Liked.has(key(current())),saved=groups.Saved.has(key(current()));
+  button('#rLike',liked?'Remove from Liked':'Like',liked);
+  button('#rSave',saved?'Remove from Saved':'Save',saved);
+ }};
 })();
 $('#follow').href=channel;
 render();
@@ -1499,8 +1664,10 @@ function followAddress(){
 }
 window.addEventListener('popstate',followAddress);
 window.addEventListener('hashchange',()=>{if(location.hash.startsWith('#post-'))followAddress()});
-const firstPost=requestedPoster()||posts.find(p=>!seenAt(p))||posts[0];
+const direct=requestedPoster();
+const startingList=direct?posts:ordered(posts);
+const firstPost=direct||startingList[0];
 if(firstPost){
  history.scrollRestoration='manual';
- viewer.start(firstPost,true);
+ viewer.start(firstPost,true,startingList);
 }

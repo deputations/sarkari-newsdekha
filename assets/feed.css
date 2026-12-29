@@ -451,3 +451,43 @@ dialog.library[open]{display:flex;flex-direction:column;width:min(610px,96vw);he
  .library .dialogtop{padding-block:0}.libFind{margin:4px 0}.libTabs button{min-height:28px}
  .libFoot{padding-block:2px}.libControls{padding-bottom:1px}
 }
+
+/* Monthly publication archive and editor-selected notices */
+.archiveRow{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+.archiveRow select{min-width:0;width:100%;padding:0 9px;background:#f8fafc;border:1px solid #d6dee7;border-radius:9px;height:38px}
+#monthStats{display:flex;align-items:center;gap:14px;font-size:12px;color:#455d74;margin:12px 2px 4px}
+#monthStats progress{min-width:25px;flex:1;height:6px;accent-color:#14705f;border:0;background:#e6ecef;border-radius:10px;overflow:hidden}
+#monthStats progress::-webkit-progress-bar{background:#e6ecef}
+#monthStats progress::-webkit-progress-value{background:#14705f;border-radius:10px}
+.priority{display:inline-block;font:700 11px/1.5 DM,Arial,sans-serif;padding:1px 7px;border-radius:5px;background:#fff0cf;color:#904509;vertical-align:middle;margin-right:6px;white-space:nowrap;text-shadow:none}
+.priority.level2{color:#a21c2d;background:#ffe1e5}
+.cardFlags{margin-left:auto;display:flex;align-items:center;flex-wrap:wrap;justify-content:flex-end;gap:3px}
+.cardFlags .readFlag{margin-left:0}
+.tile .priority{margin:8px 0 0 9px}
+#storyDate .priority{font-size:10px;padding:0 4px}
+#reactionNotice:not([hidden]),#swipeCue:not([hidden]){position:fixed;left:50%;transform:translateX(-50%);display:flex;align-items:center;z-index:20;padding:8px 10px 8px 19px;gap:15px;background:#112b44;color:#fff;font:500 14px/1.3 DM,Arial,sans-serif;border-radius:30px;border:1px solid #ffffff48;box-shadow:0 6px 20px #04182b45;max-width:95vw;width:max-content}
+#reactionNotice{bottom:calc(76px + env(safe-area-inset-bottom))}
+#reader #reactionNotice{bottom:calc(98px + var(--bottom))}
+#reactionNotice button,#reader #reactionNotice button{color:#ffd194;font-weight:700;font-size:14px;padding:0 12px;min-height:33px;background:#fff1;border-radius:20px}
+#swipeCue:not([hidden]){top:30%;padding:14px 22px;background:#a62d48;font-size:19px;font-weight:700;pointer-events:none}
+#swipeCue[data-kind=Less]:not([hidden]){background:#20364e}
+#reader .swipehint{white-space:pre;font-size:12px}
+#reader .popLike svg{fill:#ed3861}
+@media(max-width:520px){
+ .cardFlags{flex-direction:column;align-items:flex-end}
+ .cardFlags .priority{margin:0;font-size:10px}
+ .cardFlags .readFlag{font-size:10px;padding:1px 6px}
+ .archiveRow{gap:6px}
+ .archiveRow select{height:35px;padding:0 3px;font-size:13px}
+ #monthStats{font-size:11px;margin:8px 0 3px;gap:8px}
+ .libList small .priority{font-size:10px}
+ .libFind{margin:7px 0}
+}
+@media(max-height:520px){
+ dialog.library[open]{overflow:auto}
+ .library #inner{height:auto}
+ .library .libList{flex:none;overflow:visible}
+ .library .dialogtop{position:sticky}
+ .libFoot{padding:9px}
+}
+.gestureNotes{font-size:14px;color:var(--sub);padding-bottom:9px;border-bottom:1px solid var(--line)}
