@@ -292,9 +292,9 @@ document.onkeydown=e=>{
 // image exists only during a transition, never as part of a scroll strip.
 // News Dekha • illuminated newsprint. Geometry is fitted to the reader,
 // and never drawn over the poster. No third-party assets or network calls.
-// One shared timeline for the poster and its light effects. The ND intro is independent.
-const posterTurnMs=1600;
-const turnTime=fraction=>Math.round(posterTurnMs*fraction);
+// The outgoing sheet, assembly and image handoff have independent durations.
+const exitMs=416,assemblyMs=2176,settleMs=96;
+const posterTurnMs=exitMs+assemblyMs+settleMs;
 function createLightStage(reader,frame,reduced){
  const ribbon=reader.querySelector('.filaments'),layer=reader.querySelector('.dust');
  const ctx=ribbon.getContext('2d'),toggle=reader.querySelector('#motionToggle');
@@ -680,24 +680,43 @@ function createLightStage(reader,frame,reduced){
    const dz=1+p.z*flight+.28*out;
    const pulse=Math.exp(-Math.abs(p.x-sweep)*15);
    const x=cx+s*(p.x+cos(angle)*dist)*dz;
-   const y=cy+s*(p.y+sin(angle)*dist)*dz;
+   const y=cy+s*((p.y+sin(angle)*dist)*dz-.072);
    const lum=(.53+.28*p.drift+.42*pulse)*fade;
    point(x,y,Math.max(1.02,s*.0041)*(low?1.4:1)*(1+pulse*.64+flight*.85+out*p.z),p.color,lum);
   }
  }
  // The light particles and the poster reveal share a single playback clock.
  const introDuration=4140;
- let reveal=null,awaitingVisibility=false;
+ let reveal=null,wordmark=null,awaitingVisibility=false;
+ function showName(){
+  const name=document.createElement('div');
+  name.className='intro-name';
+  name.setAttribute('aria-hidden','true');
+  name.style.cssText='position:absolute;left:50%;top:50%;z-index:2;pointer-events:none;white-space:nowrap;text-align:center;font:600 min(8.7vw,6.15vh,63px)/1.1 Fraunces,Georgia,serif;color:#fff5e2;text-shadow:0 2px 7px #051329,0 0 24px #0a294a;opacity:0';
+  const second=document.createElement('span');second.textContent='Dekha';
+  second.style.color='#ffa657';name.append('News ',second);
+  reader.querySelector('#stage').append(name);
+  const held='translate(-50%,185%)';
+  const pose=(offset,opacity,transform=held,letterSpacing='-.035em')=>({offset,opacity,transform,letterSpacing});
+  const text=name.animate([
+   pose(0,0,held,'.12em'),pose(.20,0,'translate(-50%,225%)','.12em'),
+   pose(.37,1),pose(.61,1),pose(.71,0,'translate(-50%,170%)','.045em'),pose(1,0)
+  ],{duration:introDuration,fill:'both'});
+  wordmark={cancel(){text.cancel();name.remove()}};
+ }
+
  function cancelIntro(){
   awaitingVisibility=false;
   if(reveal){reveal.cancel();reveal=null}
+  if(wordmark){wordmark.cancel();wordmark=null}
  }
  function draw(now){
   tickId=0;
   if(!reader.open||document.hidden||disabled||reader.classList.contains('enlarged')||document.querySelector('#panel').open)return;
   if(!paint)prepare();
   const age=reveal?(reveal.currentTime??0)*1.84/introDuration:Infinity;
-  const phase=clamp((now-burstAt)/posterTurnMs);
+  // Let the background motif crest as the outgoing sheet disappears.
+  const phase=clamp((now-burstAt)/1600);
   const intro=age>=0&&age<1.54;
   const frameMS=phase<1||intro?15.5:low?63:portrait?48:39;
   if(now-previousTime<frameMS){wake();return}
@@ -748,8 +767,9 @@ function createLightStage(reader,frame,reduced){
    {opacity:1,transform:'perspective(1400px) translateZ(0) rotateY(0) scale(1)',offset:1}
   ];
   reveal=frame.animate(poses,{duration:introDuration,easing:'linear'});
+  showName();
   const a=reveal;
-  a.finished.then(()=>{if(reveal===a)reveal=null},()=>{});
+  a.finished.then(()=>{if(reveal===a){reveal=null;wordmark.cancel();wordmark=null}},()=>{});
   wake();
  }
  function open(topic,initial){
@@ -1099,21 +1119,21 @@ const viewer=(()=>{
   fx.travel(dir,story.topic,pattern);
   const leaving=old.animate([
    {transform:pose(0),opacity:1},{transform:pose(.48),opacity:.86,offset:.52},{transform:pose(1),opacity:0}
-  ],{duration:turnTime(.26),easing:'cubic-bezier(.42,.02,.8,.7)',fill:'both'});
+  ],{duration:exitMs,easing:'cubic-bezier(.42,.02,.8,.7)',fill:'both'});
   // Use the same clock for the fragments and the real photograph.
   // Fade in the decoded image only after all its pieces are in position.
   const arriving=photo.animate([
-   {opacity:0},{opacity:0,offset:draw ? .94 : .26},{opacity:1}
+   {opacity:0},{opacity:0,offset:(draw ? exitMs+assemblyMs : exitMs)/posterTurnMs},{opacity:1}
   ],{duration:posterTurnMs,fill:'both'});
   let frame=0;
   function paintPoster(){
    if(!fx.enabled()||reduce.matches){leaving.finish();arriving.finish();return}
-   const progress=(arriving.currentTime||0)/posterTurnMs;
-   if(draw&&progress>=.26){
-    try{draw(clamp((progress-.26)/.68,0,1))}
+   const elapsed=arriving.currentTime||0;
+   if(draw&&elapsed>=exitMs){
+    try{draw(clamp((elapsed-exitMs)/assemblyMs,0,1))}
     catch{leaving.finish();arriving.finish();return}
    }
-   if(progress<1)frame=requestAnimationFrame(paintPoster);
+   if(elapsed<posterTurnMs)frame=requestAnimationFrame(paintPoster);
   }
   transition.push(leaving,arriving,{cancel:()=>cancelAnimationFrame(frame)});
   frame=requestAnimationFrame(paintPoster);
