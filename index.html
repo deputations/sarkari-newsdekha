@@ -4,7 +4,7 @@
 <link rel="canonical" href="https://sarkari.newsdekha.com/"><meta name="description" content="Scroll through Sarkari News Dekha for illustrated government orders, benefits, employee updates, training and sports notices."><meta property="og:title" content="Sarkari News Dekha"><meta property="og:description" content="Government news in pictures for employees and pensioners."><meta property="og:type" content="website"><meta property="og:url" content="https://sarkari.newsdekha.com/"><meta property="og:image" content="https://sarkari.newsdekha.com/assets/nd.png"><meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#ffffff">
 <title>Sarkari News Dekha | Government news in pictures</title>
-<link rel="icon" href="assets/nd.png"><link rel="stylesheet" href="assets/feed.css?v=swipe1">
+<link rel="icon" href="assets/nd.png"><link rel="stylesheet" href="assets/feed.css?v=cinema1">
 </head><body>
 <a href="#feed" class="skip">Skip to news</a>
 <header><div class="bar">
@@ -24,6 +24,34 @@
 <div class="more"><h2>More stories</h2><div id="stories"></div></div>
 </aside></div>
 <nav id="dock" aria-label="Phone navigation"></nav>
+<dialog id="reader" aria-label="Full-screen news posters" aria-describedby="readerHelp">
+ <div class="atmosphere" aria-hidden="true"><div></div><div></div><div></div></div>
+ <div class="reader-brand"><img src="assets/nd.png" alt=""><span><small>SARKARI</small>News Dekha</span></div>
+ <button id="exitReader" autofocus aria-label="Exit to feed" title="Exit to feed (Esc)"><i data-icon="close"></i>Exit to feed</button>
+ <div class="reader-info"><div id="storyCount" aria-live="polite" aria-atomic="true"></div><div class="meter"><div></div></div><div id="storyTopic"></div><div id="storyDate"></div></div>
+ <div id="stage">
+  <div id="print"></div>
+  <div id="spark" aria-hidden="true"></div>
+  <span id="readerMsg" role="status"></span>
+ </div>
+ <div id="readerHelp"><span class="keyhint">Use ← → or scroll</span><span class="swipehint">Swipe up for next</span></div>
+ <button id="previous" class="step" aria-label="Previous poster" title="Previous poster"><i data-icon="arrow"></i></button>
+ <button id="next" class="step" aria-label="Next poster" title="Next poster"><i data-icon="arrow"></i></button>
+ <div class="readerActions">
+  <div class="readerTools">
+   <button id="rLike" data-icon="heart" title="Like" aria-label="Like"></button>
+   <button id="rShare" data-icon="share" title="Share" aria-label="Share"></button>
+   <button id="rSave" data-icon="save" title="Save" aria-label="Save"></button>
+   <button id="rMore" data-icon="more" title="More options" aria-label="More options"></button>
+  </div>
+  <button id="rDetails">Read details <i data-icon="arrow"></i></button>
+ </div>
+ <div class="readerZoom">
+  <button id="rOut" aria-label="Zoom out" title="Zoom out" data-icon="minus"></button>
+  <button id="rFit" aria-label="Fit poster" title="Fit poster">100%</button>
+  <button id="rIn" aria-label="Zoom in" title="Zoom in" data-icon="plus"></button>
+ </div>
+</dialog>
 <dialog id="panel" aria-labelledby="dtitle"><div id="inner"></div></dialog>
 <div id="notice" role="status" aria-live="polite"></div>
-<script src="assets/posts.js?v=3"></script><script src="assets/feed.js?v=swipe1"></script></body></html>
+<script src="assets/posts.js?v=3"></script><script src="assets/feed.js?v=cinema1"></script></body></html>
