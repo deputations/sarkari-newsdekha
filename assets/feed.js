@@ -292,6 +292,9 @@ document.onkeydown=e=>{
 // image exists only during a transition, never as part of a scroll strip.
 // News Dekha • illuminated newsprint. Geometry is fitted to the reader,
 // and never drawn over the poster. No third-party assets or network calls.
+// One shared timeline for the poster and its light effects. The ND intro is independent.
+const posterTurnMs=1000;
+const turnTime=fraction=>Math.round(posterTurnMs*fraction);
 function createLightStage(reader,frame,reduced){
  const ribbon=reader.querySelector('.filaments'),layer=reader.querySelector('.dust');
  const ctx=ribbon.getContext('2d'),toggle=reader.querySelector('#motionToggle');
@@ -531,7 +534,7 @@ function createLightStage(reader,frame,reduced){
   if(!reader.open||document.hidden||disabled||reader.classList.contains('enlarged')||document.querySelector('#panel').open)return;
   if(!paint)prepare();
   const age=reveal?(reveal.currentTime??0)*1.84/introDuration:Infinity;
-  const phase=clamp((now-burstAt)/810);
+  const phase=clamp((now-burstAt)/turnTime(1.4));
   const intro=age>=0&&age<1.54;
   const frameMS=phase<1||intro?15.5:low?63:portrait?48:39;
   if(now-previousTime<frameMS){wake();return}
@@ -737,7 +740,7 @@ const viewer=(()=>{
    const len=20+Math.random()*(vertical?50:94);
    el.style.cssText='left:calc(50% - '+len/2+'px);top:50%;--len:'+len+'px;--beam:'+['#ff8c37','#ffe0ab','#81e1ff','#ffba75'][i%4];
    spark.append(el);
-   transition.push(el.animate([{transform:move(.74,-1),opacity:0},{transform:move(.99,.02),opacity:.88,offset:.47},{transform:move(1.12,1.32),opacity:0}],{duration:395+phase*100,delay:Math.random()*95,easing:'ease-out',fill:'both'}));
+   transition.push(el.animate([{transform:move(.74,-1),opacity:0},{transform:move(.99,.02),opacity:.88,offset:.47},{transform:move(1.12,1.32),opacity:0}],{duration:turnTime(.69+phase*.16),delay:turnTime(Math.random()*.15),easing:'ease-out',fill:'both'}));
   }
  }
  async function turn(old,photo,dir){
@@ -759,10 +762,10 @@ const viewer=(()=>{
   photo.style.opacity='0';print.append(photo);old.setAttribute('aria-hidden','true');
   const leaving=old.animate([
    {transform:normal,opacity:1},{opacity:.94,offset:.63},{transform:pose(1),opacity:0}
-  ],{duration:218,easing:'cubic-bezier(.36,.05,.73,.74)',fill:'both'});
+  ],{duration:turnTime(.38),easing:'cubic-bezier(.36,.05,.73,.74)',fill:'both'});
   const arriving=photo.animate([
    {transform:pose(-1),opacity:0},{opacity:1,offset:.29},{transform:normal,opacity:1}
-  ],{duration:355,delay:216,easing:'cubic-bezier(.22,.71,.26,1)',fill:'both'});
+  ],{duration:posterTurnMs-turnTime(.38),delay:turnTime(.38),easing:'cubic-bezier(.22,.71,.26,1)',fill:'both'});
   transition.push(leaving,arriving);
   // Glowing outlines occupy the space between the two whole sheets.
   for(let i=0;i<5;i++){
@@ -776,7 +779,7 @@ const viewer=(()=>{
     {transform:project(48,pattern===1?14:3,.6),opacity:.74,offset:.34},
     {transform:project(130,pattern===1?-16:-3,.57),opacity:.65,offset:.61},
     {transform:project(180,0,.98),opacity:0}
-   ],{duration:465,delay:i*23,fill:'both',easing:'ease-in-out'}));
+   ],{duration:turnTime(.82),delay:turnTime(i*.04),fill:'both',easing:'ease-in-out'}));
   }
   streaks(dir);
   await arriving.finished.catch(()=>{});
