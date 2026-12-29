@@ -37,6 +37,7 @@ function notes(post,beats,mode){
  (mode==='bus'?'<br><a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">Nachiketa Tal image licence · CC BY-SA 4.0</a>':'')+'</small>'
 }
 export function mount(host,actions){
+ const speed=actions.speed||1;
  const post=actions.post,{beats,mode,ink,accent}=story(post.id),root=host.attachShadow({mode:'open'});
  const $=s=>root.querySelector(s);
  const starts=[],tabs=[];let length=0;
@@ -51,7 +52,7 @@ export function mount(host,actions){
  <div id="controls"><button id="info">All details</button><button id="play" class="transport"></button><button class="transport" id="restart" title="Replay" aria-label="Replay">${replay}</button></div></footer></section>`;
  const photo=$('#visual'),plot=$('#illustration'),content=$('#story'),buttons=[...$('#chapters').children];
  let age=0,index=-1,visible=false,wants=actions.autoplay,last=0,rid=0,disposed=false,photoToken=0,preload,actual=null;
- const fx=(el,frames,settings)=>{if(wants&&visible&&!reduced&&el.animate)return el.animate(frames,settings)};
+ const fx=(el,frames,settings)=>{if(wants&&visible&&!reduced&&el.animate)return el.animate(frames,{...settings,duration:settings.duration/speed,delay:(settings.delay||0)/speed})};
  function displayPicture(b,i){
   const serial=++photoToken,img=preload?.dataset.pic===b.pic?preload:new Image();
   function show(){
@@ -107,11 +108,21 @@ export function mount(host,actions){
    btn.style.setProperty('--played',Math.min(1,Math.max(0,(age-at)/(end-at))))
   })
  }
- function go(i){age=starts[i];index=-1;last=0;draw()}
+ let ended=false;
+ function go(i){ended=false;age=starts[i];index=-1;last=0;draw()}
  function frame(now){
   if(disposed||!wants||!visible||document.hidden)return;
   if(!last||now-last>32){
-   if(last)age=(age+Math.min(.35,(now-last)/1000))%length;
+   if(last)age+=Math.min(.35,(now-last)/1000)*speed;
+   if(age>=length){
+    const result=actions.finish();
+    if(result==='repeat'){age=0;index=-1}
+    else{
+     age=length-.001;last=now;draw();
+     if(result==='wait'){rid=requestAnimationFrame(frame);return}
+     ended=true;wants=false;run();return;
+    }
+   }
    last=now;draw()
   }
   rid=requestAnimationFrame(frame)
@@ -125,15 +136,21 @@ export function mount(host,actions){
  }
  buttons.forEach((btn,j)=>btn.onclick=()=>go(tabs[j].i));
  $('#restart').onclick=()=>{wants=true;go(0);run()};
- $('#play').onclick=()=>{wants=!wants;run()};
+ $('#play').onclick=()=>{wants=!wants;if(ended&&wants)go(0);run()};
  $('#info').onclick=()=>actions.details(notes(post,beats,mode));
  $('#original').onclick=actions.original;
  const observer=new ResizeObserver(layout);observer.observe(host);
  document.fonts.ready.then(()=>{if(!disposed)layout()});
  visible=true;draw();visible=false;run();
  return {
-  visible(v){if(visible!==v){visible=v;run()}},
-  motion(v){wants=v;run()},
+  visible(v){
+   if(visible!==v){
+    visible=v;
+    if(v&&ended){wants=true;go(0)}
+    run();
+   }
+  },
+  motion(v){wants=v;if(v&&ended)go(0);run()},
   dispose(){disposed=true;cancelAnimationFrame(rid);observer.disconnect();preload=null;actual=null}
  }
 }

@@ -533,11 +533,115 @@ const hasStory=p=>online&&animatedIds.has(p?.id);
 const controlEvent=e=>e.composedPath().some(el=>el?.matches?.('button,a,input,select'));
 const feedPlayers=new Set();
 let readerPlayer=null;
+// A shared playback setting for both types of animated story.
+const storySpeed=1.25;
+const motionPreference=matchMedia('(prefers-reduced-motion: reduce)');
+let autoNext=!motionPreference.matches;
+try{autoNext=autoNext&&localStorage.getItem('snd-auto-next')!=='off'}catch{}
+let scrollTime=-Infinity,interactionTime=-Infinity;
+let pendingScroll=0;
+const trackScroll=()=>{
+ scrollTime=performance.now();
+ if(!pendingScroll&&!$('#reader').open)pendingScroll=requestAnimationFrame(()=>{pendingScroll=0;syncPlayers()})
+};
+window.addEventListener('scroll',trackScroll,{passive:true});
+feeds.addEventListener('scroll',trackScroll,{passive:true});
+const heldPointers=new Set();
+document.addEventListener('pointerdown',e=>heldPointers.add(e.pointerId),true);
+for(const type of ['pointerup','pointercancel'])document.addEventListener(type,e=>{
+ heldPointers.delete(e.pointerId);interactionTime=performance.now()
+},true);
+window.addEventListener('blur',()=>heldPointers.clear());
+function refreshSwitches(){
+ for(const s of [...feedPlayers,readerPlayer]){
+  const toggle=s?.el.shadowRoot?.querySelector('#autoNext');
+  if(toggle){
+   toggle.setAttribute('aria-checked',String(autoNext));
+   toggle.title=autoNext?'Auto-next on. Turn off to repeat this story.':'Auto-next off. Turn on to play the next story.';
+  }
+ }
+}
+function addAutoSwitch(s){
+ const root=s.el.shadowRoot,group=root.querySelector('#controls,#control');
+ const style=document.createElement('style');
+ style.textContent=`
+ #autoNext{display:flex;align-items:center;justify-content:center;gap:6px;border:1px solid #ffffff42;background:#061a2dde;color:white;border-radius:30px;padding:7px 10px;font:700 clamp(10px,1.3cqw,13px) DM,Arial,sans-serif;white-space:nowrap}
+ #autoNext i{display:block;position:relative;width:26px;height:15px;border-radius:12px;background:#617689;transition:background .18s}
+ #autoNext i:before{content:'';position:absolute;top:2px;left:2px;background:#fff;width:11px;height:11px;border-radius:50%;transition:transform .18s}
+ #autoNext[aria-checked=true] i{background:#ff762d}
+ #autoNext[aria-checked=true] i:before{transform:translateX(11px)}
+ #autoNext:hover{border-color:#ffd6a3}
+ @container (orientation:landscape) and (max-width:930px){
+   #autoNext span{display:none}#autoNext{padding:7px}
+   #control,#controls{gap:4px}
+   #info svg{display:none}
+ }
+ @container (orientation:landscape) and (max-width:630px){
+   #autoNext{position:absolute;bottom:calc(100% + 5px);right:0;padding:5px 8px}
+   #autoNext span{display:inline}#lap{display:none}
+   #chapters button{font-size:clamp(8px,1.44cqw,11px)}
+ }
+ @container (orientation:portrait){
+   #autoNext{font-size:12px;min-height:32px;padding:6px 9px}
+   #controls,#control{gap:6px}
+   #info svg{display:none}
+ }
+ @container (max-width:310px) and (orientation:portrait){
+   #autoNext{font-size:10px;padding:5px}#controls,#control{gap:3px}
+ }
+ `;
+ root.append(style);
+ const toggle=document.createElement('button');
+ toggle.type='button';toggle.id='autoNext';toggle.setAttribute('role','switch');
+ toggle.setAttribute('aria-label','Auto-next');
+ toggle.innerHTML='<span>Auto-next</span><i aria-hidden="true"></i>';
+ toggle.onclick=()=>{
+  autoNext=!autoNext;
+  try{localStorage.setItem('snd-auto-next',autoNext?'on':'off')}catch{}
+  refreshSwitches();
+ };
+ group.insertBefore(toggle,root.querySelector('#play'));
+ refreshSwitches();
+}
+motionPreference.addEventListener('change',e=>{if(e.matches){autoNext=false;refreshSwitches()}});
+window.addEventListener('storage',e=>{
+ if(e.key==='snd-auto-next'){autoNext=e.newValue!=='off'&&!motionPreference.matches;refreshSwitches()}
+});
+// The active feed story is the most visible one. Never scroll a reader
+// past the part of a tall poster they are still moving into view.
+function feedFocus(){
+ const top=$('header').getBoundingClientRect().bottom;
+ const bottom=$('#dock').getBoundingClientRect().top||innerHeight;
+ let best=null,score=0;
+ for(const s of feedPlayers){
+  if(!s.visible||!s.el.isConnected)continue;
+  const r=s.el.getBoundingClientRect();
+  const amount=Math.min(r.bottom,bottom)-Math.max(r.top,top);
+  if(amount>score&&amount>=.5*Math.min(r.height,bottom-top)){best=s;score=amount}
+ }
+ return best;
+}
+function finishedStory(s){
+ if(s.dead||!s.el.isConnected)return 'stop';
+ if(!autoNext)return 'repeat';
+ if(document.hidden||panel.open||!s.visible||heldPointers.size||performance.now()-interactionTime<450)return 'wait';
+ if(s.full)return viewer.advance(s);
+ if($('#reader').open||touchFeed||document.activeElement===search||performance.now()-scrollTime<700)return 'wait';
+ const article=s.el.closest('article');
+ if(!article||feedFocus()!==s)return 'wait';
+ const next=article.nextElementSibling;
+ if(!next){toast('End of this list');return 'stop'}
+ if(mode==='swipe')feeds.scrollTo({top:[...feeds.children].indexOf(next)*feeds.clientHeight,behavior:'smooth'});
+ else next.scrollIntoView({behavior:'smooth',block:'start'});
+ return 'advance';
+}
+
 function syncPlayers(){
  if(!panel.isConnected)return;
  const reader=$('#reader').open;
+ const focused=reader?readerPlayer:feedFocus();
  for(const s of [...feedPlayers,readerPlayer]){
-  if(s?.player)s.player.visible(!document.hidden&&!panel.open&&s.visible&&reader===s.full&&s.el.isConnected);
+  if(s?.player)s.player.visible(!document.hidden&&!panel.open&&s.visible&&s===focused&&s.el.isConnected);
  }
 }
 function unmountStory(s){
@@ -553,13 +657,15 @@ function mountStory(holder,post,full,onOriginal,manual=false){
   if(s.dead||s.loading||s.player)return;
   s.loading=true;
   try{
-   const module=post.id==='auli'?await import('./auli-story.js?v=2'):await import('./stories/player.js?v=1');
+   const module=post.id==='auli'?await import('./auli-story.js?v=3'):await import('./stories/player.js?v=2');
    if(s.dead||!holder.isConnected||(!full&&!s.visible))return;
    holder.append(el);
    s.player=module.mount(el,{
     post,
     autoplay:manual||!$('#reader').classList.contains('effects-off'),
     original:onOriginal,
+    speed:storySpeed,
+    finish:()=>finishedStory(s),
     details(html){
      if(s.dead||panel.open)return;
      panel.className='skiDetails';
@@ -572,6 +678,7 @@ function mountStory(holder,post,full,onOriginal,manual=false){
     $('#reader').classList.add('skiMode');
     $('#skiPlay').hidden=true;
    }
+   addAutoSwitch(s);
    el.classList.add('loaded');
    if(full&&manual===false&&!$('#reader').classList.contains('effects-off')&&el.animate){
     el.animate([{opacity:.1,transform:'translateY(12px) scale(.975)'},{opacity:1,transform:'none'}],{duration:550,easing:'ease-out'});
@@ -1748,7 +1855,7 @@ const viewer=(()=>{
   cancelAnimationFrame(frame);
   photo.style.opacity='';old.remove();
  }
- async function move(dir){
+ async function move(dir,automatic=null){
   if(!dlg.open||panel.open||travelling)return;
   cancelHold();resetCue();if(swipe)ignoreTap=true;clearTap();
   const next=index+dir;
@@ -1762,6 +1869,7 @@ const viewer=(()=>{
    const photo=await loadPhoto(list[next]);
    if(generation!==token||!dlg.open)return;
    clearTimeout(loading);message('');
+   if(automatic&&(automatic!==readerPlayer||document.hidden||panel.open||!autoNext||!fx.enabled()||pointers.size))return;
    const previous=print.lastElementChild;
    const fromStory=dlg.classList.contains('skiMode');
    closeStory();
@@ -1958,7 +2066,17 @@ const viewer=(()=>{
  new ResizeObserver(fit).observe(stage);
  window.addEventListener('resize',fit);
  panel.addEventListener('close',()=>{if(dlg.open)fit()});
- return {start,isOpen:()=>dlg.open,exit,notify:message,refreshMarks(){
+ return {start,isOpen:()=>dlg.open,exit,notify:message,
+ advance(s){
+  if(s!==readerPlayer||!dlg.open||!dlg.classList.contains('skiMode'))return 'stop';
+  if(travelling||swipe||pointers.size||zoom>1||performance.now()<wheelUntil)return 'wait';
+  if(index+1>=list.length){
+   message('End of this list · Browse to see more',2600);
+   return 'stop';
+  }
+  move(1,s);return 'advance';
+ },
+ refreshMarks(){
   if(!dlg.open)return;
   const liked=groups.Liked.has(key(current())),saved=groups.Saved.has(key(current()));
   button('#rLike',liked?'Remove from Liked':'Like',liked);
