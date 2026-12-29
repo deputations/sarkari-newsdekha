@@ -585,3 +585,53 @@ dialog.library[open]{display:flex;flex-direction:column;width:min(610px,96vw);he
 @media(max-width:374px) and (orientation:portrait){
  #reader #browseReader{left:55px}
 }
+
+/* Auli's animated edition lives in the same reader and uses its controls. */
+@font-face{font-family:AuliPeak;src:url(auli-normal.woff2) format('woff2');font-weight:800;font-display:swap}
+@font-face{font-family:AuliPeak;src:url(auli-italic.woff2) format('woff2');font-weight:800;font-style:italic;font-display:swap}
+.skiView{position:absolute;inset:0;z-index:2;visibility:hidden;overflow:hidden;background:#06172c}
+.skiView.loaded{visibility:visible}
+.skiCard{aspect-ratio:4/5;cursor:zoom-in}
+.skiCard:has(.loaded)>img{visibility:hidden}
+#reader #skiPlay[hidden],#reader.enlarged #skiPlay,#reader.skiMode .readerZoom,#reader.skiMode #readerHelp,#reader.skiOriginal #readerHelp,#reader.skiMode .filaments,#reader.skiMode .dust{display:none}
+#reader.skiPending #print,#reader.skiMode #print{visibility:hidden}
+#reader.skiMode #spark{visibility:hidden}
+#reader #skiPlay{position:absolute;bottom:calc(var(--bottom) + var(--rim) + 181px);right:var(--rim);padding:0 14px;min-height:39px;background:#ffb671;color:#091f32;font-size:14px;z-index:4;font-weight:700}
+#reader #skiPlay:hover{background:#ffcd98}
+#stage>.skiView{inset:0 max(198px,17vw);border-radius:17px;box-shadow:0 4px 50px #030b1d55}
+#reader.skiMode #previous{left:var(--rim);right:auto}
+#reader.skiMode #next{right:var(--rim);left:auto}
+#reader.skiMode #swipeCue,#reader.skiMode .popLike{z-index:5}
+#reader.skiMode #readerMsg{z-index:6}
+.skiDetails .detail p{margin:10px 0}
+.skiDetails .detail a{color:#b6430c;text-decoration:underline}
+.skiDetails .detail ol{padding-left:22px}
+.skiDetails .detail small{display:block;color:var(--sub);margin-top:15px}
+@media(min-aspect-ratio:13/10) and (max-width:970px),(max-height:550px) and (orientation:landscape){
+ #stage>.skiView{inset:0 153px}
+ #reader #skiPlay{bottom:calc(var(--bottom) + var(--rim) + 145px);font-size:12px;padding:0 8px}
+}
+@media(max-aspect-ratio:13/10) and (min-height:480px),(max-width:550px) and (orientation:portrait){
+ #stage>.skiView{inset:0;border-radius:0}
+ #reader.skiMode #previous{left:auto;right:45px}
+ #reader.skiMode #next{right:6px}
+ #reader.skiOriginal:not(.enlarged) #print{top:-23px}
+ #reader #skiPlay{left:50%;right:auto;bottom:calc(var(--bottom) + var(--floor) + 3px);transform:translateX(-50%);white-space:nowrap}
+}
+@media(max-height:470px) and (orientation:landscape){
+ #reader #skiPlay{bottom:calc(var(--bottom) + 103px);min-height:31px}
+ #stage>.skiView{inset:0 114px}
+}
+@media(max-height:470px) and (max-width:610px) and (orientation:landscape){
+ #stage>.skiView{inset:0 98px}
+ #reader #skiPlay{font-size:10px;padding:0 6px}
+}
+@media(min-aspect-ratio:13/10) and (min-width:971px) and (min-height:551px){
+ #reader.skiMode #motionToggle{right:var(--rim);top:calc(var(--rim) + var(--inset) + 53px)}
+ #reader.skiMode .reader-info{width:min(13.5vw,170px)}
+ #reader.skiMode .readerTools{gap:0}
+ #reader.skiMode .readerTools button{min-width:37px}
+}
+@media(max-height:470px) and (orientation:landscape){
+ #reader.skiMode .readerActions{right:6px}
+}

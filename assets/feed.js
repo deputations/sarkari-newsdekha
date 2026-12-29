@@ -527,13 +527,88 @@ function stories(exclude){
  $('#stories').innerHTML=list.map(p=>`<button class="side-story" data-jump="${key(p)}" style="${tint(p)}"><span class="thumb thumb-${p.id}"><img src="${image(p)}" alt=""></span><span><strong>${esc(p.title)}</strong><span class="tiny">${esc(p.topic)}</span></span></button>`).join('');
 }
 function imageTag(p,i){return `<img draggable="false" src="${displayImage(p)}" width="1600" height="2000" alt="${esc(p.title)}" loading="${i<2?'eager':'lazy'}" fetchpriority="${i===0?'high':'auto'}" decoding="async">`}
+// Only load the ski course while Auli is visible. The normal poster remains
+// available to downloads, previews and browsers without canvas support.
+const isAuli=p=>online&&p?.id==='auli';
+const controlEvent=e=>e.composedPath().some(el=>el?.matches?.('button,a,input,select'));
+let feedSki=null,readerSki=null;
+function wakeSki(){
+ if(!panel.isConnected)return;
+ const reader=$('#reader').open;
+ for(const s of [feedSki,readerSki]){
+  if(s?.player)s.player.visible(!document.hidden&&!panel.open&&s.visible&&reader===s.full&&s.el.isConnected);
+ }
+}
+function removeSki(s){
+ if(!s)return;
+ s.dead=true;s.observer?.disconnect();s.player?.dispose();s.el.remove();
+ if(s.full)$('#reader').classList.remove('skiMode');
+}
+function attachSki(holder,full,onOriginal,manual=false){
+ const el=document.createElement('div');
+ el.className='skiView';el.setAttribute('role','region');el.setAttribute('aria-label','Auli animated tour');
+ const s={el,full,visible:full,dead:false};
+ async function load(){
+  if(s.dead||s.loading||s.player)return;
+  s.loading=true;
+  try{
+   const module=await import('./auli-story.js?v=2');
+   if(s.dead||!holder.isConnected)return;
+   holder.append(el);
+   s.player=module.mount(el,{
+    autoplay:manual||!$('#reader').classList.contains('effects-off'),
+    original:onOriginal,
+    details(html){
+     if(s.dead||panel.open)return;
+     panel.className='skiDetails';
+     inner.innerHTML='<div class="dialogtop"><h2 id="dtitle">Auli · 9–14 February 2027</h2>'+act('close','close','Close')+'</div><div class="dialogbody detail">'+html+'</div>';
+     panel.showModal();panel.scrollTop=0;
+     inner.querySelector('[data-op=close]').focus({preventScroll:true});
+    }
+   });
+   if(full){
+    $('#reader').classList.add('skiMode');
+    $('#skiPlay').hidden=true;
+   }
+   el.classList.add('loaded');wakeSki();
+  }catch(err){
+   removeSki(s);
+   if(full){onOriginal();viewer.notify('Animation unavailable. Showing original poster.')}
+  }
+ }
+ if(full)load();
+ else if(window.IntersectionObserver){
+  s.observer=new IntersectionObserver(([entry])=>{
+   if(s.dead)return;
+   s.visible=entry.isIntersecting&&entry.intersectionRatio>=.35;
+   if(s.visible&&!$('#reader').open)load();
+   wakeSki();
+  },{threshold:[0,.35]});
+  s.observer.observe(holder);
+ }else{s.visible=true;load()}
+ s.load=load;
+ return s;
+}
+function feedAnimation(){
+ removeSki(feedSki);feedSki=null;
+ const holder=$('.skiCard');
+ if(!holder)return;
+ feedSki=attachSki(holder,false,()=>viewer.start(get('auli'),false,null,true));
+}
+new MutationObserver(()=>{
+ if(!panel.isConnected)return;
+ if(!$('#reader').open&&feedSki?.visible)feedSki.load();
+ wakeSki()
+}).observe($('#reader'),{attributes:true,attributeFilter:['open']});
+new MutationObserver(wakeSki).observe(panel,{attributes:true,attributeFilter:['open']});
+
 function item(p,i){
  const badge=(dueLabel(p)||labelPriority(p))+'<span class="readFlag" data-seen="'+key(p)+'"></span>';
  if(mode==='grid')return `<button class="tile" aria-label="${esc(p.title)}" data-jump="${key(p)}">${imageTag(p,i)}${badge}<strong>${esc(p.title)}</strong></button>`;
  return `<article class="post" data-id="${key(p)}" aria-label="${esc(p.title)}" style="${tint(p)}">
  <div class="cardhead"><button class="identity" data-filter="${esc(p.topic)}"><span class="round">${icon(topic(p.topic)[0])}</span><span style="text-align:left"><b>${esc(p.topic)}</b><span class="tiny">${esc(p.issuer)} · ${date(p.date)}</span></span></button>
  <span class="cardFlags">${badge}</span><span class="position" aria-label="Post ${i+1} of ${visible.length}">${i+1} / ${visible.length}</span>${act('more','more','Post options')}</div>
- <button class="poster" data-op="zoom" title="Open full-size infographic" aria-label="Enlarge ${esc(p.title)}">${imageTag(p,i)}</button>
+ ${isAuli(p)?`<div class="poster skiCard" data-op="zoom">${imageTag(p,i)}</div>`:`<button class="poster" data-op="zoom" title="Open full-size infographic" aria-label="Enlarge ${esc(p.title)}">${imageTag(p,i)}</button>`}
  <div class="actionline"><div class="actions">${act('like','heart','Like','heart')}${act('share','share','Share post')}${act('save','save','Save','save')}${act('zoom','expand','Full screen')}</div>
  <button class="read" data-op="read">Read details ${icon('arrow')}</button></div>
  <p class="caption"><strong>${esc(p.title)}</strong> &nbsp;${esc(p.caption)}</p></article>`;
@@ -573,7 +648,7 @@ function render(anchor=''){
   const msg=terms.length?'Try a department, topic or different keyword.':groups[page]?'Tap the '+(page==='Saved'?'bookmark':'heart')+' on a story to keep it here on this device.':'Try another topic.';
   feeds.innerHTML=`<div class="empty">${icon(pages[page])}<h2>${terms.length?'No results':'Nothing here yet'}</h2><p>${msg}</p><button class="go" data-page="Feed">Browse all news</button></div>`;
  }
- stories(visible[0]?.id);updateMarks();syncSeen();watchFeed();
+ stories(visible[0]?.id);updateMarks();syncSeen();watchFeed();feedAnimation();
  const pos=visible.findIndex(p=>key(p)===anchor);
  if(swiping)feeds.scrollTop=Math.max(0,pos)*feeds.clientHeight;
  else{
@@ -684,7 +759,7 @@ let touchFeed=null,feedHold=0,preventTapUntil=0,feedHeld=false;
 function dropTouch(){clearTimeout(feedHold);touchFeed=null}
 feeds.addEventListener('pointerdown',e=>{
  dropTouch();
- if(e.pointerType!=='touch'||!e.isPrimary)return;
+ if(e.pointerType!=='touch'||!e.isPrimary||e.target.closest('.skiCard')&&controlEvent(e))return;
  const poster=e.target.closest('.poster');
  if(!poster)return;
  const p=get(poster.closest('article').dataset.id);
@@ -732,13 +807,14 @@ feeds.addEventListener('error',e=>{
 },true);
 panel.addEventListener('click',e=>{if(e.target===panel)panel.close()});
 document.addEventListener('click',e=>{
+ if(e.target.closest('.skiView')&&controlEvent(e))return;
  if(document.body.classList.contains('swiping')&&e.target.closest('.caption')){openPanel(get(e.target.closest('article').dataset.id),'read');return}
  const b=e.target.closest('button,[data-op]');
  if(!b)return;
  const d=b.dataset;
  if(d.page==='Browse'){openLibrary();return}
  if(d.page){change(d.page);return}
- if(d.jump){jump(d.jump);return}
+ if(d.jump){if(isAuli(get(d.jump)))viewer.start(get(d.jump));else jump(d.jump);return}
  if(d.topic!==undefined){panel.close();change('Feed',d.topic);return}
  if(d.mode){changeMode(d.mode);return}
  if(d.filter!==undefined){change('Feed',d.filter);return}
@@ -1199,7 +1275,7 @@ function createLightStage(reader,frame,reduced){
  }
  function draw(now){
   tickId=0;
-  if(!reader.open||document.hidden||disabled||reader.classList.contains('enlarged')||document.querySelector('#panel').open)return;
+  if(!reader.open||document.hidden||disabled||reader.classList.contains('skiMode')||reader.classList.contains('enlarged')||document.querySelector('#panel').open)return;
   if(!paint)prepare();
   const age=reveal?(reveal.currentTime??0)*1.84/introDuration:Infinity;
   // Let the background motif crest as the outgoing sheet disappears.
@@ -1308,7 +1384,40 @@ const viewer=(()=>{
  const reduce=matchMedia('(prefers-reduced-motion: reduce)');
  const cover=$('meta[name="theme-color"]');
  const fx=createLightStage(dlg,print,reduce);
- $('.reader-brand').onclick=()=>{if(!travelling&&zoom===1){fx.replay();resumeViewing()}};
+ $('.reader-brand').onclick=()=>{if(!travelling&&zoom===1){
+  const restart=dlg.classList.contains('skiMode');if(restart)closeStory();
+  fx.replay();if(restart)openStory();resumeViewing()
+ }};
+ const skiButton=$('#skiPlay');
+ let skiToken=0;
+ function closeStory(){
+  skiToken++;removeSki(readerSki);readerSki=null;
+  dlg.classList.remove('skiMode','skiOriginal','skiPending');skiButton.hidden=true;
+ }
+ function original(){
+  closeStory();dlg.classList.add('skiOriginal');skiButton.hidden=false;
+  fit();fx.wake();skiButton.focus({preventScroll:true})
+ }
+ function openStory(manual=false){
+  closeStory();
+  if(!isAuli(current())||!dlg.open)return;
+  if(!manual&&(reduce.matches||!fx.enabled())){original();return}
+  const token=skiToken;
+  dlg.classList.add('skiPending');
+  const ready=()=>{
+   if(token!==skiToken||!dlg.open||!isAuli(current()))return;
+   dlg.classList.remove('skiPending');
+   if(!manual&&!fx.enabled()){original();return}
+   readerSki=attachSki(stage,true,original,manual);
+  };
+  const intro=print.getAnimations?.().find(a=>a.playState==='running'||a.pending);
+  if(intro)intro.finished.then(ready,ready);else ready();
+ }
+ skiButton.onclick=()=>{setZoom(1);fit();openStory(true);$('#exitReader').focus({preventScroll:true})};
+ $('#motionToggle').addEventListener('click',()=>{
+  readerSki?.player?.motion(fx.enabled());feedSki?.player?.motion(fx.enabled())
+ });
+ reduce.addEventListener('change',e=>{if(e.matches){readerSki?.player?.motion(false);feedSki?.player?.motion(false)}});
  const arrows={ArrowLeft:-1,ArrowUp:-1,PageUp:-1,ArrowRight:1,ArrowDown:1,PageDown:1};
  const colors={'Health':'36,125,137','Sports':'180,84,39','Promotions':'191,116,56','Pensions':'104,88,162','Transfers':'40,115,140','Digital services':'40,115,191','Training':'48,105,170'};
  let list=[],index=0,generation=0,travelling=false,vertical=false,w=0,h=0;
@@ -1349,7 +1458,7 @@ const viewer=(()=>{
  function fit(){
   if(!dlg.open)return;
   vertical=!!getComputedStyle(dlg).getPropertyValue('--roof').trim();
-  const room=stage.clientHeight,windowWidth=stage.clientWidth;
+  const room=stage.clientHeight-(vertical&&dlg.classList.contains('skiOriginal')?46:0),windowWidth=stage.clientWidth;
   w=Math.min(windowWidth,room*.8);
   if(!vertical){
    const margin=windowWidth>970?Math.max(206,windowWidth*.19):windowWidth<=600?Math.min(134,windowWidth*.265):159;
@@ -1373,7 +1482,7 @@ const viewer=(()=>{
   $('#rOut').disabled=zoom<=1;$('#rIn').disabled=zoom>=5;
  }
  function setZoom(z,x,y){
-  if(travelling)return;
+  if(travelling||dlg.classList.contains('skiMode')&&z>1)return;
   const target=clamp(z,1,5),k=target/zoom,rect=stage.getBoundingClientRect();
   const focusX=x===undefined?0:x-rect.left-rect.width/2;
   const focusY=y===undefined?0:y-rect.top-rect.height/2;
@@ -1645,10 +1754,17 @@ const viewer=(()=>{
    if(generation!==token||!dlg.open)return;
    clearTimeout(loading);message('');
    const previous=print.lastElementChild;
-   if(!previous)print.replaceChildren(photo);
+   const fromStory=dlg.classList.contains('skiMode');
+   closeStory();
+   if(!previous||isAuli(list[next])||fromStory){
+    print.replaceChildren(photo);
+    if(fromStory&&photo.animate&&fx.enabled()&&!reduce.matches){
+     photo.animate([{opacity:.15,transform:'scale(.94)'},{opacity:1,transform:'scale(1)'}],{duration:480,easing:'ease-out'});
+    }
+   }
    else await turn(previous,photo,dir);
    if(generation!==token||!dlg.open)return;
-   index=next;activePost=current();pausedId='';refresh();address(current());
+   index=next;activePost=current();pausedId='';fit();refresh();address(current());openStory();
    if(fx.enabled()&&!reduce.matches&&photo.animate){
     $('#storyCount b').animate([{opacity:0,transform:'translateY('+dir*10+'px)'},{opacity:1,transform:'translateY(0)'}],{duration:280,easing:'ease-out'});
     const arrow=dir>0?$('#next'):$('#previous');
@@ -1661,7 +1777,8 @@ const viewer=(()=>{
    if(token===generation){clearMotion();travelling=false;$('#dueReader').disabled=$('#browseReader').disabled=false;transform();resumeViewing()}
   }
  }
- function start(p,initial=false,collection=null){
+ function start(p,initial=false,collection=null,staticView=false){
+  closeStory();
   dismissReaction();cancelHold();resetCue();
   cancelTap();clearTap();clearMotion();message('');
   const alreadyOpen=dlg.open;
@@ -1682,6 +1799,7 @@ const viewer=(()=>{
   };
   $('#exitReader').focus({preventScroll:true});
   fx.open(current().topic,initial);
+  if(isAuli(p)&&staticView)original();else openStory();
   if(!alreadyOpen)hasHistory=!initial&&online;
   address(p,!alreadyOpen&&hasHistory);
   watchPoster(p,img);
@@ -1690,7 +1808,7 @@ const viewer=(()=>{
   if(!dlg.open)return;
   dismissReaction();cancelHold();resetCue();
   const story=current();generation++;travelling=false;clearTap();clearMotion();message('');
-  stopWatching();fx.close();pointers.clear();preload=[];dlg.close();print.replaceChildren();cover.content='#ffffff';
+  closeStory();stopWatching();fx.close();pointers.clear();preload=[];dlg.close();print.replaceChildren();cover.content='#ffffff';
   if(hasHistory&&!fromBack)history.back();
   else if(!fromBack)address(null);
   document.title='Sarkari News Dekha';
@@ -1726,7 +1844,7 @@ const viewer=(()=>{
   if(zoom>1){setZoom(1);return}
   if(lastTap&&Math.hypot(lastTap.x-x,lastTap.y-y)<46){clearTap();like();return}
   clearTap();lastTap={x,y};
-  timer=setTimeout(()=>{clearTap();if(dlg.open&&!panel.open)setZoom(2.25,x,y)},275);
+  timer=setTimeout(()=>{clearTap();if(dlg.open&&!panel.open&&!dlg.classList.contains('skiMode'))setZoom(2.25,x,y)},275);
  }
  function pinchData(){
   const [a,b]=pointers.values();return {gap:Math.max(1,Math.hypot(a.x-b.x,a.y-b.y)),x:(a.x+b.x)/2,y:(a.y+b.y)/2};
@@ -1737,12 +1855,12 @@ const viewer=(()=>{
  function resetCue(){cue.hidden=true;cue.textContent=''}
  stage.addEventListener('contextmenu',e=>{if(swipe?.touch)e.preventDefault()});
  stage.addEventListener('pointerdown',e=>{
-  if(travelling||e.button!==0)return;
+  if(travelling||e.button!==0||controlEvent(e))return;
   cancelHold();resetCue();stage.setPointerCapture(e.pointerId);
   pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
   if(pointers.size===1){
    ignoreTap=false;
-   swipe={touch:e.pointerType==='touch',x:e.clientX,y:e.clientY,dx,dy,zoom,poster:print.contains(e.target),time:performance.now()};
+   swipe={touch:e.pointerType==='touch',x:e.clientX,y:e.clientY,dx,dy,zoom,poster:print.contains(e.target)||dlg.classList.contains('skiMode'),time:performance.now()};
    if(swipe.touch&&swipe.poster&&zoom===1){
     hold=setTimeout(()=>{
      if(!dlg.open||panel.open||travelling||pointers.size!==1||!swipe||document.hidden)return;
@@ -1757,6 +1875,7 @@ const viewer=(()=>{
   if(!pointers.has(e.pointerId)||!swipe)return;
   pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
   if(pointers.size===2){
+   if(dlg.classList.contains('skiMode'))return;
    const pos=pinchData();
    setZoom(initialPinch.zoom*pos.gap/initialPinch.gap,pos.x,pos.y);return;
   }
