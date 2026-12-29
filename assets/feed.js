@@ -1,5 +1,7 @@
 'use strict';
-const {posts,channel,sports}=window.SARKARI;
+const {posts:updates,channel,sports,tours=[]}=window.SARKARI;
+// Keep the three tours together in departure order, below later channel updates.
+const posts=[...updates.filter(p=>p.update>126),...tours,...updates.filter(p=>p.update<=126)];
 const $=s=>document.querySelector(s), all=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const shapes={
@@ -34,13 +36,15 @@ const shapes={
 };
 const icon=n=>'<svg viewBox="0 0 24 24" aria-hidden="true">'+shapes[n]+'</svg>';
 all('[data-icon]').forEach(b=>b.innerHTML=icon(b.dataset.icon));
-const theme={'Health':['health','#087866','#e2f5ed'],'Pensions':['bank','#7651af','#f2ebff'],'Digital services':['pc','#2266ad','#e4f0ff'],'Sports':['sports','#c14a0d','#ffece0'],'Training':['cap','#185e92','#e0f3fd'],'Transfers':['transfer','#027783','#e2f6f9'],'Promotions':['up','#8d5521','#fff1d5']};
+const theme={Tours:['sports','#096356','#e5f6ee'],'Health':['health','#087866','#e2f5ed'],'Pensions':['bank','#7651af','#f2ebff'],'Digital services':['pc','#2266ad','#e4f0ff'],'Sports':['sports','#c14a0d','#ffece0'],'Training':['cap','#185e92','#e0f3fd'],'Transfers':['transfer','#027783','#e2f6f9'],'Promotions':['up','#8d5521','#fff1d5']};
 const pages={Feed:'home',Saved:'save',Liked:'heart',Calendar:'cal'};
 const feeds=$('#feed'),panel=$('#panel'),inner=$('#inner'),search=$('#search'),topics=[...new Set(posts.map(p=>p.topic))];
 const topic=t=>theme[t]||['doc','#214968','#ecf2f4'];
 const tint=p=>'--tone:'+topic(p.topic)[1]+';--tint:'+topic(p.topic)[2];
-const link=p=>channel+'/'+p.update, image=p=>p.embedded||'cards/'+p.image+'?v='+p.revision;
-const key=p=>String(p.update);
+const image=p=>p.embedded||'cards/'+p.image+'?v='+p.revision;
+const key=p=>String(p.update??p.id);
+const shareLink=p=>!p.update||p.id==='women'?'https://sarkari.newsdekha.com/#post-'+key(p):channel+'/'+p.update;
+const tourRules='For Central Government civil employees only. Up to 30 places per programme, first come, first served. Pay the full fee upfront. The poster shows estimates after eligible reimbursement. The ₹20,000 ceiling per person per camp includes the fee refund, eligible travel and equipment hire. Submit claims to CCSCSB within 15 days of completion. See circular 125/1/2023-24-CCSCSB, 16 October 2026.';
 const get=id=>posts.find(p=>key(p)===String(id));
 const date=d=>new Date(d+'T12:00:00').toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'});
 const events=posts.flatMap(p=>p.events.map(([day,name,type])=>({day,name,type,p}))).sort((a,b)=>a.day.localeCompare(b.day));
@@ -51,7 +55,7 @@ const portraitFeed=matchMedia('(max-width:705px) and (min-height:480px)');
 let mobileMode='swipe',desktopMode='feed',lastList='swipe';
 const chosenView=()=>phone.matches?(mobileMode==='swipe'&&!portraitFeed.matches?'feed':mobileMode):desktopMode;
 const smaller=new Set(["4f4e670d092d","152ff09891b6","158998063743","e546db313c57","788f9b2f3ecf","df2aa43fc010","9115e0066cef","dda8457ad231","cef170b3a429"]);
-const displayImage=p=>phone.matches&&!p.embedded&&smaller.has(p.revision)?'assets/small/'+p.revision+'.webp':image(p);
+const displayImage=p=>phone.matches&&!p.embedded&&(smaller.has(p.revision)||!p.update)?'assets/small/'+p.revision+'.webp':image(p);
 let page='Feed',filter='',mode=chosenView(),timer,visible=[],activePost=null;
 const act=(op,ic,name,cls='')=>`<button class="action ${cls}" data-op="${op}" title="${esc(name)}" aria-label="${esc(name)}">${icon(ic)}</button>`;
 const ext=(url,ic,name)=>`<a class="dialogline" href="${esc(url)}" target="_blank" rel="noreferrer noopener">${icon(ic)} ${esc(name)}<i class="end">${icon('out')}</i></a>`;
@@ -163,16 +167,18 @@ function openPanel(p,type){
  activePost=p;
  let title='',html='';
  const revised=p.id==='women';
-  const publicLink=revised?'https://sarkari.newsdekha.com/#post-'+key(p):link(p);
-  const update=ext(link(p),'wa',revised?'Original WhatsApp post (old event date)':'Open this post on WhatsApp');
-  const copyLabel=revised?'Copy corrected story link':'Copy WhatsApp post link';
+  const publicLink=shareLink(p);
+  const update=!p.update?'':ext(channel+'/'+p.update,'wa',revised?'Original WhatsApp post (old event date)':'Open this post on WhatsApp');
+  const copyLabel=!p.update?'Copy tour link':revised?'Copy corrected story link':'Copy WhatsApp post link';
   const source=(p.source?ext(p.source,'doc',p.id==='portal'?'Read the PIB release':'Open official PDF'):'')+(p.second?ext(p.second,'out','Read the PIB release'):'');
-  const download='<a class="dialogline" href="'+image(p)+'" download="Sarkari-News-Dekha-'+p.id+'.png">'+icon('down')+'Download infographic</a>';
+  const pdf=!p.update&&!p.embedded?ext('cards/'+p.id+'.pdf','doc','Open tour poster PDF'):'';
+  const download=pdf+'<a class="dialogline" href="'+image(p)+'" download="Sarkari-News-Dekha-'+p.id+'.png">'+icon('down')+'Download infographic</a>';
   if(type==='read'){
    title='Story details';
    html=`<div class="detail"><div class="tiny">${esc(p.issuer)} · ${esc(p.issued||date(p.date))}</div><h3>${esc(p.title)}</h3><p>${esc(p.caption)}</p>
     ${p.id==='women'?sportDetail():p.more?'<p>'+esc(p.more)+'</p>':''}
     ${p.events.length?'<h4>Key dates</h4>'+p.events.map(e=>'<p><b>'+date(e[0])+'</b> · '+esc(e[2])+'</p>').join(''):''}
+    ${!p.update?'<p>'+esc(tourRules)+'</p>':''}
     <p class="note">Check the original notice and any amendments before acting.</p>
     <hr>${source}${update}${download}</div>`;
   }else if(type==='share'){
@@ -188,7 +194,7 @@ function openPanel(p,type){
  inner.querySelector('[data-op=close]').focus({preventScroll:true});
 }
 async function copyLink(p){
- const shareURL=p.id==='women'?'https://sarkari.newsdekha.com/#post-'+key(p):link(p);
+ const shareURL=shareLink(p);
  try{await navigator.clipboard.writeText(shareURL);panel.close();toast('Link copied')}
  catch{const area=document.createElement('input');area.value=shareURL;area.readOnly=true;area.setAttribute('aria-label','Post link');area.style.width='100%';$('.dialogbody').append(area);area.select()}
 }
@@ -913,6 +919,7 @@ const viewer=(()=>{
  }
  // Destination fixes the motif even when the reader is filtered or reversed.
  const motifs=new Map(['emergency','portal','ehrms','chess','women','training','transfers','deputy','director'].map((id,i)=>[id,i]));
+ motifs.set('uttarkashi-harsil',1).set('auli',2).set('sikkim-gangtok',4);
  // Main-axis travel, cross-axis arc, tilt, roll, depth and opening scale.
  const flights=[
   [.46,0,6,0,260,.28],       // pulse
@@ -1316,14 +1323,14 @@ const viewer=(()=>{
 $('#follow').href=channel;
 render();
 function openHash(){
- const id=location.hash.match(/^#post-([1-9][0-9]*)$/)?.[1];
+ const id=location.hash.match(/^#post-([a-z0-9-]+)$/)?.[1];
  if(id&&get(id)){
   if(panel.open)panel.close();
   change('Feed');viewer.start(get(id),true);
  }
 }
 window.addEventListener('hashchange',openHash);
-const firstPost=get(location.hash.match(/^#post-([1-9][0-9]*)$/)?.[1])||posts[0];
+const firstPost=get(location.hash.match(/^#post-([a-z0-9-]+)$/)?.[1])||posts[0];
 if(firstPost){
  history.scrollRestoration='manual';
  viewer.start(firstPost,true);
