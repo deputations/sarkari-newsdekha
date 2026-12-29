@@ -36,7 +36,7 @@ const pages={Feed:'home',Saved:'save',Liked:'heart',Calendar:'cal'};
 const feeds=$('#feed'),panel=$('#panel'),inner=$('#inner'),search=$('#search'),topics=[...new Set(posts.map(p=>p.topic))];
 const topic=t=>theme[t]||['doc','#214968','#ecf2f4'];
 const tint=p=>'--tone:'+topic(p.topic)[1]+';--tint:'+topic(p.topic)[2];
-const link=p=>channel+'/'+p.update, image=p=>p.embedded||'cards/'+p.image;
+const link=p=>channel+'/'+p.update, image=p=>p.embedded||'cards/'+p.image+'?v='+p.revision;
 const key=p=>String(p.update);
 const get=id=>posts.find(p=>key(p)===String(id));
 const date=d=>new Date(d+'T12:00:00').toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'});
@@ -213,5 +213,8 @@ function openHash(){
  if(id&&get(id))jump(id);
 }
 window.addEventListener('hashchange',openHash);
-openHash();
-
+if(location.hash.startsWith('#post-')){
+ history.scrollRestoration='manual';
+ if(document.readyState==='complete')openHash();
+ else window.addEventListener('load',()=>requestAnimationFrame(openHash),{once:true});
+}
