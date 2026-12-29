@@ -5,6 +5,7 @@ const posts=[...updates.filter(p=>p.update>126),...tours,...updates.filter(p=>p.
 const $=s=>document.querySelector(s), all=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const shapes={
+ bell:'<path d="M5 10a7 7 0 0 1 14 0v4l2 3H3l2-3zM10 20q2 3 4 0"/>',
  swipe:'<rect x="5" y="5" width="14" height="14" rx="2"/><path d="M8 1.5h8M8 22.5h8"/>',
  chevron:'<path d="m6 9 6 6 6-6"/>',
  check:'<path d="m4 12 5 5L20 6"/>',
@@ -90,7 +91,17 @@ loadSeen();
 function saveSeen(){
  try{localStorage.setItem(seenKey,JSON.stringify([...seen]));sessionOnly=false}catch{sessionOnly=true}
 }
+let meterItems=[];
+function updateMeter(){
+ const completed=meterItems.filter(seenAt).length;
+ const bar=$('.meter');
+ bar.setAttribute('role','progressbar');bar.setAttribute('aria-label','Posters seen in this list');
+ bar.setAttribute('aria-valuenow',completed);bar.setAttribute('aria-valuemax',meterItems.length||1);
+ bar.title=completed+' of '+meterItems.length+' seen';
+ bar.querySelector('div').style.width=100*completed/(meterItems.length||1)+'%';
+}
 function syncSeen(){
+ updateMeter();
  const count=posts.filter(p=>!seenAt(p)).length;
  all('.newCount').forEach(b=>{b.hidden=!count;b.textContent=count||'';b.title=count+' unseen'});
  $('#browseReader').setAttribute('aria-label','Browse posters, '+count+' unseen');
@@ -161,6 +172,35 @@ const less=read('less');
 const monthKey=p=>p.date.slice(0,7);
 const monthName=m=>new Date(m+'-01T12:00:00').toLocaleDateString('en-GB',{month:'long',year:'numeric'});
 const months=[...new Set(posts.map(monthKey))].sort().reverse();
+// Only dates explicitly identified as deadlines are actionable. Compare India
+// calendar dates as whole days, independent of the reader's time zone.
+const indiaDay=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Kolkata'});
+let today=indiaDay.format(new Date());
+const daysFromNow=day=>(Date.parse(day)-Date.parse(today))/86400000;
+const isCutoff=e=>/\b(deadline|last date|closes|closing date|cutoff)\b/i.test(e.type);
+const cutoffs=events.filter(isCutoff);
+const upcoming=()=>cutoffs.filter(e=>e.day>=today);
+const urgent=()=>upcoming().filter(e=>daysFromNow(e.day)<=7);
+const countdown=e=>{
+ const days=daysFromNow(e.day);
+ return days===0?'Due today':days===1?'Due tomorrow':days<0?'Deadline passed':days+' days left';
+};
+const deadlinesById=new Map();
+for(const e of cutoffs){
+ const id=key(e.p);
+ if(!deadlinesById.has(id))deadlinesById.set(id,[]);
+ deadlinesById.get(id).push(e);
+}
+function nextDue(p){return deadlinesById.get(key(p))?.find(e=>e.day>=today)}
+function dueLabel(p){
+ const e=nextDue(p);
+ return e&&daysFromNow(e.day)<=7?'<span class="duePill">'+countdown(e)+'</span>':'';
+}
+function pastOpportunity(p){
+ const dates=deadlinesById.get(key(p));
+ if(dates?.length)return !nextDue(p);
+ return !!p.events.length&&p.events.every(e=>e[0]<today);
+}
 function priority(p){
  const end=p.priorityUntil||p.events.map(e=>e[0]).sort().at(-1);
  if(end&&end<today)return 0;
@@ -170,19 +210,96 @@ function labelPriority(p){
  const level=priority(p);
  return level?'<span class="priority level'+level+'">'+(level===2?'Critical':'Important')+'</span>':'';
 }
-// Rank a snapshot so that reacting to a poster never moves the next or previous target.
-function ordered(items,personal=true){
- const affinity=new Map();
+// Keep a stable order throughout one swipe session, even when a user reacts.
+function affinities(){
+ const scores=new Map();
  for(const p of posts){
-  const id=key(p);
-  const weight=less.has(id)?-4:(groups.Liked.has(id)?3:0)+(groups.Saved.has(id)?5:0);
-  affinity.set(p.topic,(affinity.get(p.topic)||0)+weight);
+  const id=key(p),weight=less.has(id)?-4:(groups.Liked.has(id)?3:0)+(groups.Saved.has(id)?5:0);
+  scores.set(p.topic,(scores.get(p.topic)||0)+weight);
  }
- const score=p=>personal?(affinity.get(p.topic)||0):0;
- const tier=p=>priority(p)||((personal&&less.has(key(p)))?-1:0);
- return items.slice().sort((a,b)=>Number(!!seenAt(a))-Number(!!seenAt(b))||
-  tier(b)-tier(a)||score(b)-score(a)||b.date.localeCompare(a.date));
+ return scores;
 }
+function ordered(items,personal=true){
+ const affinity=affinities();
+ const ranking=items.map(p=>{
+  const level=priority(p),id=key(p),due=nextDue(p),days=due?daysFromNow(due.day):Infinity;
+  const tier=level===2?5:pastOpportunity(p)?0:level===1?4:days<=7?3:personal&&less.has(id)?1:2;
+  const interest=personal?Math.max(-5,Math.min(6,affinity.get(p.topic)||0)):0;
+  const age=Math.max(0,-daysFromNow(p.date));
+  const score=interest+3.5*Math.exp(-age/10)+(days<=7?8-days:0);
+  return {p,tier,score,read:!!seenAt(p),days};
+ });
+ ranking.sort((a,b)=>Number(a.read)-Number(b.read)||b.tier-a.tier||
+  (a.days<=7||b.days<=7?a.days-b.days:0)||b.score-a.score||b.p.date.localeCompare(a.p.date));
+ // Mix in a different topic after two similar recommendations. Keep the
+ // same read state and priority, never delaying a critical or urgent item.
+ if(personal)for(let i=2;i<ranking.length;i++){
+  const row=ranking[i];
+  if(row.tier!==2||row.p.topic!==ranking[i-1].p.topic||row.p.topic!==ranking[i-2].p.topic)continue;
+  for(let j=i+1;j<Math.min(i+9,ranking.length);j++){
+   const next=ranking[j];
+   if(next.tier!==2||next.read!==row.read)break;
+   if(next.p.topic!==row.p.topic&&(affinity.get(next.p.topic)||0)>=0){ranking.splice(i,0,...ranking.splice(j,1));break}
+  }
+ }
+ return ranking.map(row=>row.p);
+}
+function why(p,scores){
+ const due=nextDue(p);
+ if(priority(p)===2)return 'Critical notice';
+ if(pastOpportunity(p))return 'Past date';
+ if(due&&daysFromNow(due.day)<=7)return countdown(due);
+ if(priority(p))return 'Editor’s pick';
+ if(less.has(key(p)))return 'Lower priority for you';
+ if(scores.get(p.topic)>0)return 'Based on your '+p.topic.toLowerCase()+' interests';
+ return seenAt(p)?'Previously viewed':daysFromNow(p.date)>=-7?'Recent post':'From the archive';
+}
+function calendarFile(e){
+ const escapeICS=s=>s.replace(/\\/g,'\\\\').replace(/\r\n?|\n/g,'\\n').replace(/[,;]/g,'\\$&');
+ const format=d=>d.replaceAll('-','');
+ const stamp=new Date().toISOString().replace(/[-:]/g,'').split('.')[0]+'Z';
+ const day=format(e.day),end=format(new Date(Date.parse(e.day)+86400000).toISOString().slice(0,10));
+ const lines=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//News Dekha//Deadlines//EN','BEGIN:VEVENT',
+  'UID:'+key(e.p)+'-'+day+'@sarkari.newsdekha.com','DTSTAMP:'+stamp,'DTSTART;VALUE=DATE:'+day,'DTEND;VALUE=DATE:'+end,
+  'SUMMARY:'+escapeICS(e.name+' — '+e.type),'URL:'+shareLink(e.p),'DESCRIPTION:'+escapeICS('Confirm the exact cutoff in the notice. '+shareLink(e.p)),
+  'TRANSP:TRANSPARENT','BEGIN:VALARM','TRIGGER:-PT15H','ACTION:DISPLAY','DESCRIPTION:Deadline tomorrow','END:VALARM','END:VEVENT','END:VCALENDAR'];
+ const fold=line=>{
+  let bytes=0,out='';
+  for(const ch of line){
+   const n=encodeURIComponent(ch).replace(/%../g,'x').length;
+   if(bytes+n>74){out+='\r\n ';bytes=1}
+   bytes+=n;out+=ch;
+  }
+  return out;
+ };
+ const data=lines.map(fold).join('\r\n')+'\r\n';
+ return '<a class="addDate" download="newsdekha-'+key(e.p)+'-'+day+'.ics" href="data:text/calendar;charset=utf-8,'+encodeURIComponent(data)+'">'+icon('cal')+' Add to calendar</a>';
+}
+function updateAlert(){
+ const count=urgent().length,btn=$('#dueReader');
+ btn.querySelector('b').textContent=String(count);
+ btn.classList.toggle('hot',!!count);
+ btn.title='Closing soon · '+count+' within 7 days';
+ btn.setAttribute('aria-label',btn.title);
+ $('#browseReader').classList.toggle('hasDue',!!count);
+ const future=events.filter(e=>e.day>=today);
+ $('#dates').innerHTML=future.slice(0,3).map(e=>eventCard(e)).join('')||'<p class="tiny">No upcoming dates</p>';
+}
+function checkDate(){
+ const now=indiaDay.format(new Date());
+ if(now===today)return;
+ today=now;
+ updateAlert();
+ const p=get($('#readFlag').dataset.seen);
+ if(p)updateReaderDate(p);
+ if(panel.open&&panel.classList.contains('library'))$('#libQuery').dispatchEvent(new Event('input'));
+}
+function updateReaderDate(p){
+ $('#storyDate').innerHTML=(dueLabel(p)||labelPriority(p))+esc(p.issuer+' · '+date(p.date));
+}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkDate()});
+setInterval(checkDate,60000);
+
 const feedback=document.createElement('div');
 feedback.id='reactionNotice';feedback.hidden=true;
 feedback.innerHTML='<span role="status"></span><button type="button">Undo</button>';
@@ -246,12 +363,17 @@ window.addEventListener('storage',e=>{
  }
 });
 
-function openLibrary(){
+function openLibrary(view='foryou'){
+ checkDate();
  dismissReaction();
  stopWatching();watcher?.disconnect();
  let section='All',limit=30;
  panel.className='library';
  inner.innerHTML=`<div class="dialogtop"><h2 id="dtitle">Browse posters</h2>${act('close','close','Close')}</div>
+ <div class="libSections" role="group" aria-label="Browse sections">
+ <button data-section="foryou">For You</button>
+ <button data-section="deadlines">Closing soon <b></b></button>
+ <button data-section="progress">Progress</button></div>
  <div class="libControls">
  <div class="libTabs"></div>
  <div class="libFind"><label>${icon('search')}<input type="search" id="libQuery" aria-label="Search posters" placeholder="Search"></label>
@@ -260,13 +382,78 @@ function openLibrary(){
  <select id="libMonth" aria-label="Monthly archive by publication date"><option value="">All months</option>${months.map(m=>'<option value="'+m+'">'+monthName(m)+'</option>').join('')}</select>
  <select id="libFocus" aria-label="Priority or interest"><option value="">All posts</option><option value="must">Must read</option><option value="critical">Critical</option><option value="important">Important</option><option value="regular">Regular</option><option value="liked">Liked</option><option value="less">Not interested</option></select>
  </div><div id="monthStats"><span></span><progress max="1" value="0"></progress></div>
- <div class="libLine"><span role="status" id="libSummary"></span><select id="libSort" aria-label="Sort posters"><option value="priority">Priority first</option><option value="interest">My interests</option><option value="recent">Newest first</option><option value="old">Oldest first</option><option value="viewed">Last viewed</option></select></div>
+ <div class="libLine"><span role="status" id="libSummary"></span><select id="libSort" aria-label="Sort posters"><option value="foryou">For You</option><option value="priority">Priority first</option><option value="interest">My interests</option><option value="recent">Newest first</option><option value="old">Oldest first</option><option value="viewed">Last viewed</option></select></div>
  </div><div class="libList"></div>
  <div class="libFoot"><span></span><button type="button" id="clearViews">Clear history</button></div>`;
  const query=$('#libQuery'),type=$('#libTopic'),sort=$('#libSort'),box=$('.libList'),clear=$('#clearViews');
  const month=$('#libMonth'),focus=$('#libFocus');
+ const controls=$('.libControls'),tabs=$('.libSections');
+ const setTab=(id)=>{
+  view=id;
+  if(id==='foryou'){section='All';sort.value='foryou'}
+  results();
+  tabs.querySelector('[aria-pressed=true]').focus({preventScroll:true});
+ };
+ const showCollection=(rows,p=rows[0])=>{
+  if(!p)return;
+  panel.close();pausedId='';viewer.start(p,false,rows);
+ };
+ function deadlines(){
+  const upcomingDates=upcoming();
+  let html='<div class="deadlineIntro"><strong>Next 7 days</strong><p>Deadlines follow India time. Check the notice for the exact cutoff.</p></div>';
+  if(!urgent().length)html+='<p class="libEmpty">No deadlines in the next seven days.</p>';
+  let later=false;
+  for(const [i,e] of upcomingDates.entries()){
+   if(!later&&daysFromNow(e.day)>7){html+='<h3 class="later">Later deadlines</h3>';later=true}
+   html+=`<div class="deadlineEntry"><button class="deadlineOpen" data-event="${i}">
+    <span class="eventDate"><strong>${e.day.slice(-2)}</strong>${date(e.day).split(' ')[1]}</span>
+    <span><strong>${esc(e.name)}</strong><small>${esc(e.type)} · ${date(e.day)}</small></span>
+    ${icon('arrow')}</button><div class="deadlineActions"><span class="duePill ${later?'laterDue':''}">${countdown(e)}</span>${calendarFile(e)}</div></div>`;
+  }
+  box.innerHTML=html+'<p class="libNote">Add a date to your calendar to import a reminder for the day before. Alerts depend on your calendar settings.</p>';
+  const collection=[...new Set(upcomingDates.map(e=>e.p))];
+  box.querySelectorAll('[data-event]').forEach(b=>b.onclick=()=>showCollection(collection,upcomingDates[Number(b.dataset.event)].p));
+ }
+ function progress(){
+  const completed=posts.filter(seenAt).sort((a,b)=>seenAt(b)-seenAt(a));
+  const unread=ordered(posts.filter(p=>!seenAt(p)));
+  const percent=Math.round(completed.length*100/posts.length);
+  const recent=completed[0];
+  let html=`<div class="progressHero"><div class="progressRing" style="--read:${percent}%"><b>${percent}%</b></div>
+   <div><strong>${unread.length?completed.length+' of '+posts.length+' seen':'All caught up'}</strong>
+   <p>${unread.length?unread.length+' unseen · '+unread.filter(priority).length+' must read':'You’ve seen all '+posts.length+' posters.'}</p></div></div>`;
+  if(unread.length)html+='<button class="resumeBtn" id="resumeUnread">Continue with unseen '+icon('arrow')+'</button>';
+  if(recent)html+='<button class="resumeLast" id="resumeLast"><small>Last viewed</small><strong>'+esc(recent.title)+'</strong></button>';
+  const groupsToShow=[];
+  function row(name,pool){
+   const n=pool.filter(seenAt).length;
+   const i=groupsToShow.push(pool)-1;
+   return `<button class="progressRow" data-progress="${i}"><strong>${esc(name)}</strong><small>${n} / ${pool.length} seen</small>
+   <progress max="${pool.length}" value="${n}"></progress><span>${n===pool.length?'Review':'Continue'} →</span></button>`;
+  }
+  html+='<h3 class="later">By month</h3>'+months.map(m=>row(monthName(m),posts.filter(p=>monthKey(p)===m))).join('');
+  html+='<h3 class="later">By topic</h3>'+topics.map(t=>row(t,posts.filter(p=>p.topic===t))).join('');
+  box.innerHTML=html;
+  if(unread.length)$('#resumeUnread').onclick=()=>showCollection(unread);
+  if(recent)$('#resumeLast').onclick=()=>showCollection(posts,recent);
+  box.querySelectorAll('[data-progress]').forEach(b=>b.onclick=()=>{
+   const pool=groupsToShow[Number(b.dataset.progress)],left=pool.filter(p=>!seenAt(p));
+   showCollection(left.length?ordered(left):pool);
+  });
+ }
+
  function results(reset=true){
   if(reset){limit=30;box.scrollTop=0}
+  tabs.querySelectorAll('button').forEach(b=>{
+   b.setAttribute('aria-pressed',String(b.dataset.section===view));b.onclick=()=>setTab(b.dataset.section);
+  });
+  tabs.querySelector('b').textContent=urgent().length||'';
+  controls.hidden=view!=='foryou';
+  $('.libFoot span').textContent=sessionOnly?'History lasts for this session.':'History and interests stay in this browser.';
+  clear.hidden=view==='deadlines'||!posts.some(seenAt);
+  if(view==='deadlines'){deadlines();return}
+  if(view==='progress'){progress();return}
+  const scores=affinities();
   const words=query.value.toLowerCase().trim().split(/\s+/).filter(Boolean);
   const pool=posts.filter(p=>!month.value||monthKey(p)===month.value);
   const viewedCount=pool.filter(seenAt).length;
@@ -286,27 +473,26 @@ function openLibrary(){
   const filtered=pool.filter(p=>matches(p)&&(!type.value||type.value===p.topic)&&words.every(w=>[p.title,p.topic,p.caption,p.more,p.issuer,date(p.date),JSON.stringify(p.events)].join(' ').toLowerCase().includes(w)));
   const sets={All:filtered,Unseen:filtered.filter(p=>!seenAt(p)),Seen:filtered.filter(seenAt),Saved:filtered.filter(p=>groups.Saved.has(key(p)))};
   let rows=sets[section].slice();
-  if(sort.value==='priority'||sort.value==='interest')rows=ordered(rows,sort.value==='interest');
+  if(sort.value==='foryou')rows=ordered(rows);
+  else if(sort.value==='priority'||sort.value==='interest')rows=ordered(rows,sort.value==='interest');
   else if(sort.value==='viewed')rows.sort((a,b)=>seenAt(b)-seenAt(a));
   else if(sort.value==='old')rows.sort((a,b)=>a.date.localeCompare(b.date));
   else rows.sort((a,b)=>b.date.localeCompare(a.date));
-  const tabs=$('.libTabs');
-  tabs.innerHTML=Object.keys(sets).map(k=>`<button aria-pressed="${section===k}" data-scope="${k}">${k} <small>${sets[k].length}</small></button>`).join('');
-  tabs.querySelectorAll('button').forEach(b=>b.onclick=()=>{
-   section=b.dataset.scope;sort.value=section==='Seen'?'viewed':'priority';results();
-   tabs.querySelector('[aria-pressed=true]').focus({preventScroll:true});
+  const filterTabs=$('.libTabs');
+  filterTabs.innerHTML=Object.keys(sets).map(k=>`<button aria-pressed="${section===k}" data-scope="${k}">${k} <small>${sets[k].length}</small></button>`).join('');
+  filterTabs.querySelectorAll('button').forEach(b=>b.onclick=()=>{
+   section=b.dataset.scope;sort.value=section==='Seen'?'viewed':'foryou';results();
+   filterTabs.querySelector('[aria-pressed=true]').focus({preventScroll:true});
   });
   $('#libSummary').textContent=rows.length+' poster'+(rows.length===1?'':'s');
-  $('.libFoot span').textContent=sessionOnly?'History lasts for this session.':'History and interests stay in this browser.';
-  clear.hidden=!posts.some(seenAt);
   box.innerHTML=rows.slice(0,limit).map(p=>{
    const viewed=seenAt(p);
    const thumb=(!p.embedded&&(smaller.has(p.revision)||!p.update))?'assets/small/'+p.revision+'.webp':image(p);
    const stamp=viewed?'Viewed '+new Date(viewed).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'}):date(p.date);
-   return `<button class="libItem" data-pick="${key(p)}"><img alt="" loading="lazy" src="${thumb}"><span><small>${labelPriority(p)}${esc(p.topic)} · ${stamp}</small><strong>${esc(p.title)}</strong></span><span class="readFlag ${viewed?'seen':''}">${viewed?'✓ Seen':'Unseen'}</span></button>`;
+   return `<button class="libItem" data-pick="${key(p)}"><img alt="" loading="lazy" src="${thumb}"><span><small>${labelPriority(p)}${esc(p.topic)} · ${stamp}</small><strong>${esc(p.title)}</strong>${sort.value==='foryou'?'<em class="reason">'+esc(why(p,scores))+'</em>':''}</span><span class="readFlag ${viewed?'seen':''}">${viewed?'✓ Seen':'Unseen'}</span></button>`;
   }).join('')||'<p class="libEmpty">'+(words.length||type.value||focus.value||month.value?'No matches. Try another topic or search.':section==='Seen'?'Posters you view will appear here.':section==='Saved'?'Bookmark a poster to find it here.':'You’re all caught up. Choose Seen to revisit a poster.')+'</p>';
   box.querySelectorAll('[data-pick]').forEach(b=>b.onclick=()=>{
-   panel.close();pausedId='';viewer.start(get(b.dataset.pick),false,rows);
+   showCollection(rows,get(b.dataset.pick));
   });
   if(rows.length>limit){
    const more=document.createElement('button');more.className='libNext';more.textContent='Show more';
@@ -320,9 +506,10 @@ function openLibrary(){
  };
  query.oninput=type.onchange=month.onchange=focus.onchange=sort.onchange=()=>results();
  results();panel.showModal();panel.scrollTop=0;
- $('.libTabs button').focus({preventScroll:true});
+ tabs.querySelector('[aria-pressed=true]').focus({preventScroll:true});
 }
-$('#browseReader').onclick=openLibrary;
+$('#browseReader').onclick=()=>openLibrary();
+$('#dueReader').onclick=()=>openLibrary('deadlines');
 
 function toast(msg){let el=$('#notice');el.textContent=msg;el.classList.add('on');clearTimeout(timer);timer=setTimeout(()=>el.classList.remove('on'),2000)}
 const navigation=Object.entries(pages).map(([n,i])=>`<button class="navbtn" data-page="${n}">${icon(i)}${n}</button>`).join('');
@@ -330,19 +517,18 @@ $('#nav').innerHTML=$('#dock').innerHTML=navigation;
 $('#topics').innerHTML=topics.map(n=>`<button class="topic" data-filter="${esc(n)}">${icon(topic(n)[0])}${esc(n)}</button>`).join('');
 $('#chips').innerHTML=['',...topics].map(n=>`<button class="chip" data-filter="${esc(n)}">${esc(n||'All news')}</button>`).join('');
 function eventCard({day,name,type,p},full=false){
- const d=day.split('-');return `<button data-jump="${key(p)}" class="when"><span class="date">${d[2]}<small>${date(day).split(' ')[1].toUpperCase()}</small></span><span><strong>${esc(name)}</strong><span class="tiny">${esc(type)}${full?' · '+d[0]:''}</span></span>${full?icon('arrow'):''}</button>`;
+ const d=day.split('-');return `<button data-jump="${key(p)}" class="when"><span class="date">${d[2]}<small>${date(day).split(' ')[1].toUpperCase()}</small></span><span><strong>${esc(name)}</strong><span class="tiny">${esc(type)}${full?' · '+d[0]:''}${isCutoff({type})?' · '+countdown({day}):''}</span></span>${full?icon('arrow'):''}</button>`;
 }
-const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Kolkata'}).format(new Date());
-const future=events.filter(e=>e.day>=today);
-$('#dates').innerHTML=(future.length?future:events).slice(0,3).map(e=>eventCard(e)).join('');
+updateAlert();
+let feedOrder=ordered(posts);
 function stories(exclude){
  if(phone.matches){$('#stories').replaceChildren();return}
- const list=posts.filter(p=>['portal','chess','women','ehrms','emergency'].includes(p.id)&&p.id!==exclude).slice(0,3);
+ const list=feedOrder.filter(p=>p.id!==exclude).slice(0,3);
  $('#stories').innerHTML=list.map(p=>`<button class="side-story" data-jump="${key(p)}" style="${tint(p)}"><span class="thumb thumb-${p.id}"><img src="${image(p)}" alt=""></span><span><strong>${esc(p.title)}</strong><span class="tiny">${esc(p.topic)}</span></span></button>`).join('');
 }
 function imageTag(p,i){return `<img draggable="false" src="${displayImage(p)}" width="1600" height="2000" alt="${esc(p.title)}" loading="${i<2?'eager':'lazy'}" fetchpriority="${i===0?'high':'auto'}" decoding="async">`}
 function item(p,i){
- const badge=labelPriority(p)+'<span class="readFlag" data-seen="'+key(p)+'"></span>';
+ const badge=(dueLabel(p)||labelPriority(p))+'<span class="readFlag" data-seen="'+key(p)+'"></span>';
  if(mode==='grid')return `<button class="tile" aria-label="${esc(p.title)}" data-jump="${key(p)}">${imageTag(p,i)}${badge}<strong>${esc(p.title)}</strong></button>`;
  return `<article class="post" data-id="${key(p)}" aria-label="${esc(p.title)}" style="${tint(p)}">
  <div class="cardhead"><button class="identity" data-filter="${esc(p.topic)}"><span class="round">${icon(topic(p.topic)[0])}</span><span style="text-align:left"><b>${esc(p.topic)}</b><span class="tiny">${esc(p.issuer)} · ${date(p.date)}</span></span></button>
@@ -365,19 +551,19 @@ function render(anchor=''){
  cancelTap();
  mode=chosenView();
  const cal=page==='Calendar',terms=search.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
- visible=posts.filter(p=>(!groups[page]||groups[page].has(key(p)))&&(!filter||filter===p.topic)&&terms.every(t=>[p.title,p.issuer,p.topic,p.caption,p.more,p.issued,date(p.date),JSON.stringify(p.events),p.id==='women'?JSON.stringify(sports):''].join(' ').toLowerCase().includes(t)));
- $('#title').textContent=terms.length?'Search results':(filter|| (page==='Feed'?'Latest news':page));
+ visible=(page==='Feed'&&!terms.length&&!filter?feedOrder:posts).filter(p=>(!groups[page]||groups[page].has(key(p)))&&(!filter||filter===p.topic)&&terms.every(t=>[p.title,p.issuer,p.topic,p.caption,p.more,p.issued,date(p.date),JSON.stringify(p.events),p.id==='women'?JSON.stringify(sports):''].join(' ').toLowerCase().includes(t)));
+ $('#title').textContent=terms.length?'Search results':(filter|| (page==='Feed'?'For You':page));
  all('.navbtn').forEach(b=>{let yes=b.dataset.page===page&&!filter;b.classList.toggle('active',yes);b.setAttribute('aria-pressed',yes)});
  all('[data-mode]').forEach(b=>{let yes=b.dataset.mode===mode;b.classList.toggle('active',yes);b.setAttribute('aria-pressed',yes)});
  $('.toggle').style.display=cal?'none':'';$('#chips').hidden=page!=='Feed';$('#chips').style.cssText=page!=='Feed'?'display:none':'';
  all('.topic,.chip').forEach(b=>{let yes=filter===b.dataset.filter;b.classList.toggle('active',yes);b.setAttribute('aria-pressed',yes)});
- const dates=events.filter(e=>visible.includes(e.p));
+ const dates=cal?events.filter(e=>visible.includes(e.p)):[];
  const swiping=mode==='swipe'&&!cal&&visible.length>0;
  document.body.classList.toggle('swiping',swiping);
  const choose=$('#choose-topic');
  choose.hidden=!swiping||page!=='Feed';
  document.body.classList.toggle('topic-picker',!choose.hidden);
- choose.querySelector('span').textContent=filter||'All news';
+ choose.querySelector('span').textContent=filter||'For You';
  choose.setAttribute('aria-label','Topics: '+(filter||'All news'));
  feeds.tabIndex=swiping?0:-1;
  feeds.className=!cal&&mode==='grid'&&visible.length?'grid':'';
@@ -397,6 +583,7 @@ function render(anchor=''){
  if(swiping&&search.value==='')window.scrollTo(0,0);
 }
 function change(next,f=''){
+ if(next==='Feed'&&!f)feedOrder=ordered(posts);
  if(phone.matches&&next==='Feed'&&mobileMode==='grid'&&!f&&page!=='Feed')mobileMode=lastList;
  page=next;filter=f;search.value='';document.body.classList.remove('searching');$('#find').innerHTML=icon('search');$('#find').setAttribute('aria-label','Search');render();window.scrollTo(0,0);
 }
@@ -437,6 +624,7 @@ function openPanel(p,type){
     ${p.id==='women'?sportDetail():p.more?'<p>'+esc(p.more)+'</p>':''}
     ${p.events.length?'<h4>Key dates</h4>'+p.events.map(e=>'<p><b>'+date(e[0])+'</b> · '+esc(e[2])+'</p>').join(''):''}
     ${!p.update?'<p>'+esc(tourRules)+'</p>':''}
+    ${nextDue(p)?calendarFile(nextDue(p)):''}
     <p class="note">Check the original notice and any amendments before acting.</p>
     <hr>${source}${update}${download}</div>`;
   }else if(type==='share'){
@@ -1142,10 +1330,9 @@ const viewer=(()=>{
   $('#storyCount').innerHTML='<b>'+format(index+1)+'</b><span>/</span>'+format(list.length);
   $('#storyCount').setAttribute('aria-label','Poster '+(index+1)+' of '+list.length+'. '+story.title);
   $('#storyTopic').textContent=story.topic;
-  $('#storyDate').innerHTML=labelPriority(story)+esc(story.issuer+' · '+date(story.date));
+  updateReaderDate(story);
   $('#readFlag').dataset.seen=key(story);syncSeen();
 
-  $('.meter div').style.width=(index+1)*100/list.length+'%';
   dlg.style.setProperty('--glow',colors[story.topic]||'52,119,150');
   $('#previous').disabled=index===0;$('#next').disabled=index===list.length-1;
   $('.swipehint').textContent='← Not interested   ·   ↕ Posters   ·   Like →';
@@ -1451,7 +1638,7 @@ const viewer=(()=>{
    message(next<0?'First poster':'Last poster · Browse to see more',1350);return;
   }
   const token=++generation;
-  stopWatching();fx.skip();setZoom(1);travelling=true;$('#browseReader').disabled=true;message('');
+  stopWatching();fx.skip();setZoom(1);travelling=true;$('#dueReader').disabled=$('#browseReader').disabled=true;message('');
   const loading=setTimeout(()=>{if(token===generation)message('Loading poster…',0)},270);
   try{
    const photo=await loadPhoto(list[next]);
@@ -1471,7 +1658,7 @@ const viewer=(()=>{
   }catch{if(token===generation)message('Could not load this poster. Try again.')}
   finally{
    clearTimeout(loading);
-   if(token===generation){clearMotion();travelling=false;$('#browseReader').disabled=false;transform();resumeViewing()}
+   if(token===generation){clearMotion();travelling=false;$('#dueReader').disabled=$('#browseReader').disabled=false;transform();resumeViewing()}
   }
  }
  function start(p,initial=false,collection=null){
@@ -1480,9 +1667,10 @@ const viewer=(()=>{
   const alreadyOpen=dlg.open;
   watcher?.disconnect();stopWatching();pausedId='';
   list=collection?collection.slice():visible.includes(p)?visible.slice():posts.slice();
+  meterItems=list;
   index=Math.max(0,list.indexOf(p));activePost=current();travelling=false;
   zoom=1;dx=dy=0;wheelUntil=wheelSum=wheelAt=0;pointers.clear();
-  $('#browseReader').disabled=false;
+  $('#dueReader').disabled=$('#browseReader').disabled=false;
   const stamp=++generation;
   if(!dlg.open)dlg.showModal();
   cover.content='#080f1b';fit();refresh();
@@ -1659,13 +1847,13 @@ function requestedPoster(){
 function followAddress(){
  const p=requestedPoster();
  if(panel.open)panel.close();
- if(p){change('Feed');viewer.start(p,true)}
+ if(p){change('Feed');viewer.start(p,true,posts)}
  else if(viewer.isOpen())viewer.exit(true);
 }
 window.addEventListener('popstate',followAddress);
 window.addEventListener('hashchange',()=>{if(location.hash.startsWith('#post-'))followAddress()});
 const direct=requestedPoster();
-const startingList=direct?posts:ordered(posts);
+const startingList=direct?posts:feedOrder;
 const firstPost=direct||startingList[0];
 if(firstPost){
  history.scrollRestoration='manual';
