@@ -37,15 +37,31 @@ const shapes={
 const icon=n=>'<svg viewBox="0 0 24 24" aria-hidden="true">'+shapes[n]+'</svg>';
 all('[data-icon]').forEach(b=>b.innerHTML=icon(b.dataset.icon));
 const theme={Tours:['sports','#096356','#e5f6ee'],'Health':['health','#087866','#e2f5ed'],'Pensions':['bank','#7651af','#f2ebff'],'Digital services':['pc','#2266ad','#e4f0ff'],'Sports':['sports','#c14a0d','#ffece0'],'Training':['cap','#185e92','#e0f3fd'],'Transfers':['transfer','#027783','#e2f6f9'],'Promotions':['up','#8d5521','#fff1d5']};
-const pages={Feed:'home',Saved:'save',Liked:'heart',Calendar:'cal'};
+const pages={Feed:'home',Browse:'grid',Saved:'save',Liked:'heart',Calendar:'cal'};
 const feeds=$('#feed'),panel=$('#panel'),inner=$('#inner'),search=$('#search'),topics=[...new Set(posts.map(p=>p.topic))];
 const topic=t=>theme[t]||['doc','#214968','#ecf2f4'];
 const tint=p=>'--tone:'+topic(p.topic)[1]+';--tint:'+topic(p.topic)[2];
 const image=p=>p.embedded||'cards/'+p.image+'?v='+p.revision;
 const key=p=>String(p.update??p.id);
-const shareLink=p=>!p.update||p.id==='women'?'https://sarkari.newsdekha.com/#post-'+key(p):channel+'/'+p.update;
+const posterPath=p=>'/p/'+key(p)+'/';
+const shareLink=p=>'https://sarkari.newsdekha.com'+posterPath(p);
+const online=/^https?:$/.test(location.protocol);
+if(online&&!$('base')){
+ const base=document.createElement('base');base.href='/';document.head.prepend(base);
+}
+function address(p,push=false){
+ if(!online)return;
+ const path=p?posterPath(p):'/';
+ const title=p?p.title+' | Sarkari News Dekha':'Sarkari News Dekha';
+ try{
+  history[push?'pushState':'replaceState'](p?{reader:true}:{},'',path);
+  document.title=title;
+  $('link[rel="canonical"]').href=location.origin+path;
+ }catch{}
+}
 const tourRules='For Central Government civil employees only. Up to 30 places per programme, first come, first served. Pay the full fee upfront. The poster shows estimates after eligible reimbursement. The ₹20,000 ceiling per person per camp includes the fee refund, eligible travel and equipment hire. Submit claims to CCSCSB within 15 days of completion. See circular 125/1/2023-24-CCSCSB, 16 October 2026.';
-const get=id=>posts.find(p=>key(p)===String(id));
+const byId=new Map(posts.map(p=>[key(p),p]));
+const get=id=>byId.get(String(id));
 const date=d=>new Date(d+'T12:00:00').toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'});
 const events=posts.flatMap(p=>p.events.map(([day,name,type])=>({day,name,type,p}))).sort((a,b)=>a.day.localeCompare(b.day));
 const read=k=>{try{return new Set(JSON.parse(localStorage.getItem('snd-v1-'+k)||'[]'))}catch{return new Set()}};
@@ -60,6 +76,143 @@ let page='Feed',filter='',mode=chosenView(),timer,visible=[],activePost=null;
 const act=(op,ic,name,cls='')=>`<button class="action ${cls}" data-op="${op}" title="${esc(name)}" aria-label="${esc(name)}">${icon(ic)}</button>`;
 const ext=(url,ic,name)=>`<a class="dialogline" href="${esc(url)}" target="_blank" rel="noreferrer noopener">${icon(ic)} ${esc(name)}<i class="end">${icon('out')}</i></a>`;
 const option=(op,ic,name)=>`<button class="dialogline" data-op="${op}">${icon(ic)} ${esc(name)}</button>`;
+// A view belongs to this version of a poster, on this browser only.
+const seenKey='snd-seen-v1';
+let seen=new Map(),sessionOnly=false,watcher,pausedId='',reading=null;
+const seenAt=p=>seen.get(key(p))?.revision===p.revision?seen.get(key(p)).at:0;
+function loadSeen(){
+ try{
+  const items=JSON.parse(localStorage.getItem(seenKey)||'[]');
+  seen=new Map(items.filter(([id,v])=>get(id)&&Number.isFinite(v?.at)));
+ }catch{sessionOnly=true}
+}
+loadSeen();
+function saveSeen(){
+ try{localStorage.setItem(seenKey,JSON.stringify([...seen]));sessionOnly=false}catch{sessionOnly=true}
+}
+function syncSeen(){
+ const count=posts.filter(p=>!seenAt(p)).length;
+ all('.newCount').forEach(b=>{b.hidden=!count;b.textContent=count||'';b.title=count+' unseen'});
+ $('#browseReader').setAttribute('aria-label','Browse posters, '+count+' unseen');
+ all('[data-seen]').forEach(b=>{
+  const p=get(b.dataset.seen),yes=p&&seenAt(p);
+  b.textContent=yes?'✓ Seen':'Unseen';
+  b.classList.toggle('seen',!!yes);
+ });
+}
+function markSeen(p){
+ if(!p||pausedId===key(p))return;
+ if(!sessionOnly)loadSeen();
+ seen.set(key(p),{revision:p.revision,at:Date.now()});
+ saveSeen();syncSeen();
+}
+let delaySeen=0;
+function stopWatching(){
+ clearTimeout(delaySeen);reading=null;
+}
+function watchPoster(p,img){
+ stopWatching();
+ if(!p||!img||pausedId===key(p)||document.hidden||panel.open)return;
+ reading=img;
+ const ready=()=>{
+  if(reading!==img||!img.isConnected||document.hidden||panel.open||!img.naturalWidth)return;
+  const frame=$('#print');
+  if(frame.contains(img)){
+   if(!$('#reader').open||frame.childElementCount!==1)return;
+   const intro=frame.getAnimations?.().find(a=>a.playState==='running'||a.pending);
+   if(intro){intro.finished.then(ready,ready);return}
+  }else if($('#reader').open)return;
+  delaySeen=setTimeout(()=>{
+   if(reading===img&&!document.hidden&&!panel.open&&img.isConnected&&!frame.getAnimations?.().length){
+    markSeen(p);reading=null;
+   }
+  },1200);
+ };
+ if(img.complete&&img.naturalWidth)ready();else img.addEventListener('load',ready,{once:true});
+}
+function watchFeed(){
+ watcher?.disconnect();
+ if($('#reader').open||panel.open||document.hidden||!window.IntersectionObserver)return;
+ watcher=new IntersectionObserver(entries=>{
+  if($('#reader').open||panel.open)return;
+  for(const entry of entries){
+   const img=entry.target;
+   if(!img.isConnected)continue;
+   if(entry.intersectionRatio>=.65){
+    const id=img.closest('article').dataset.id;
+    if(pausedId!==id)pausedId='';
+    watchPoster(get(id),img);
+   }else if(reading===img)stopWatching();
+  }
+ },{threshold:[.65]});
+ all('#feed article .poster img').forEach(img=>watcher.observe(img));
+}
+function resumeViewing(){
+ if(panel.open||document.hidden)return;
+ if($('#reader').open){
+  const img=$('#print img');
+  if(img&&$('#print').childElementCount===1)watchPoster(get($('#readFlag').dataset.seen),img);
+ }else watchFeed();
+}
+document.addEventListener('visibilitychange',()=>{stopWatching();if(!document.hidden)resumeViewing()});
+window.addEventListener('storage',e=>{if(e.key===seenKey||e.key===null){loadSeen();syncSeen()}});
+panel.addEventListener('close',()=>{if(!panel.open){panel.className='';resumeViewing()}});
+function openLibrary(){
+ stopWatching();watcher?.disconnect();
+ let section='All',limit=30;
+ panel.className='library';
+ inner.innerHTML=`<div class="dialogtop"><h2 id="dtitle">Browse posters</h2>${act('close','close','Close')}</div>
+ <div class="libControls">
+ <div class="libTabs"></div>
+ <div class="libFind"><label>${icon('search')}<input type="search" id="libQuery" aria-label="Search posters" placeholder="Search"></label>
+ <select id="libTopic" aria-label="Filter by topic"><option value="">All topics</option>${topics.map(t=>'<option>'+esc(t)+'</option>').join('')}</select></div>
+ <div class="libLine"><span role="status" id="libSummary"></span><select id="libSort" aria-label="Sort posters"><option value="recent">Newest first</option><option value="old">Oldest first</option><option value="viewed">Last viewed</option></select></div>
+ </div><div class="libList"></div>
+ <div class="libFoot"><span></span><button type="button" id="clearViews">Clear history</button></div>`;
+ const query=$('#libQuery'),type=$('#libTopic'),sort=$('#libSort'),box=$('.libList'),clear=$('#clearViews');
+ function results(reset=true){
+  if(reset){limit=30;box.scrollTop=0}
+  const words=query.value.toLowerCase().trim().split(/\s+/).filter(Boolean);
+  const filtered=posts.filter(p=>(!type.value||type.value===p.topic)&&words.every(w=>[p.title,p.topic,p.caption,p.more,p.issuer,date(p.date),JSON.stringify(p.events)].join(' ').toLowerCase().includes(w)));
+  const sets={All:filtered,Unseen:filtered.filter(p=>!seenAt(p)),Seen:filtered.filter(seenAt),Saved:filtered.filter(p=>groups.Saved.has(key(p)))};
+  const rows=sets[section].slice();
+  if(sort.value==='viewed')rows.sort((a,b)=>seenAt(b)-seenAt(a));
+  else if(sort.value==='old')rows.sort((a,b)=>a.date.localeCompare(b.date));
+  else rows.sort((a,b)=>b.date.localeCompare(a.date));
+  const tabs=$('.libTabs');
+  tabs.innerHTML=Object.keys(sets).map(k=>`<button aria-pressed="${section===k}" data-scope="${k}">${k} <small>${sets[k].length}</small></button>`).join('');
+  tabs.querySelectorAll('button').forEach(b=>b.onclick=()=>{
+   section=b.dataset.scope;sort.value=section==='Seen'?'viewed':'recent';results();
+   tabs.querySelector('[aria-pressed=true]').focus({preventScroll:true});
+  });
+  $('#libSummary').textContent=rows.length+' poster'+(rows.length===1?'':'s');
+  $('.libFoot span').textContent=sessionOnly?'History lasts for this session.':'Viewing history stays in this browser.';
+  clear.hidden=!posts.some(seenAt);
+  box.innerHTML=rows.slice(0,limit).map(p=>{
+   const viewed=seenAt(p);
+   const thumb=(!p.embedded&&(smaller.has(p.revision)||!p.update))?'assets/small/'+p.revision+'.webp':image(p);
+   const stamp=viewed?'Viewed '+new Date(viewed).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'}):date(p.date);
+   return `<button class="libItem" data-pick="${key(p)}"><img alt="" loading="lazy" src="${thumb}"><span><small>${esc(p.topic)} · ${stamp}</small><strong>${esc(p.title)}</strong></span><span class="readFlag ${viewed?'seen':''}">${viewed?'✓ Seen':'Unseen'}</span></button>`;
+  }).join('')||'<p class="libEmpty">'+(words.length||type.value?'No matches. Try another topic or search.':section==='Seen'?'Posters you view will appear here.':section==='Saved'?'Bookmark a poster to find it here.':'You’re all caught up. Choose Seen to revisit a poster.')+'</p>';
+  box.querySelectorAll('[data-pick]').forEach(b=>b.onclick=()=>{
+   panel.close();pausedId='';viewer.start(get(b.dataset.pick),false,rows);
+  });
+  if(rows.length>limit){
+   const more=document.createElement('button');more.className='libNext';more.textContent='Show more';
+   more.onclick=()=>{limit+=30;results(false)};box.append(more);
+  }
+ }
+ clear.onclick=()=>{
+  if(!confirm('Clear viewing history in this browser? Your saved and liked posters will stay.'))return;
+  pausedId=$('#reader').open?$('#readFlag').dataset.seen:currentId();
+  seen.clear();saveSeen();syncSeen();results();
+ };
+ query.oninput=type.onchange=sort.onchange=()=>results();
+ results();panel.showModal();panel.scrollTop=0;
+ $('.libTabs button').focus({preventScroll:true});
+}
+$('#browseReader').onclick=openLibrary;
+
 function toast(msg){let el=$('#notice');el.textContent=msg;el.classList.add('on');clearTimeout(timer);timer=setTimeout(()=>el.classList.remove('on'),2000)}
 const navigation=Object.entries(pages).map(([n,i])=>`<button class="navbtn" data-page="${n}">${icon(i)}${n}</button>`).join('');
 $('#nav').innerHTML=$('#dock').innerHTML=navigation;
@@ -78,10 +231,11 @@ function stories(exclude){
 }
 function imageTag(p,i){return `<img draggable="false" src="${displayImage(p)}" width="1600" height="2000" alt="${esc(p.title)}" loading="${i<2?'eager':'lazy'}" fetchpriority="${i===0?'high':'auto'}" decoding="async">`}
 function item(p,i){
- if(mode==='grid')return `<button class="tile" aria-label="${esc(p.title)}" data-jump="${key(p)}">${imageTag(p,i)}<strong>${esc(p.title)}</strong></button>`;
+ const badge='<span class="readFlag" data-seen="'+key(p)+'"></span>';
+ if(mode==='grid')return `<button class="tile" aria-label="${esc(p.title)}" data-jump="${key(p)}">${imageTag(p,i)}${badge}<strong>${esc(p.title)}</strong></button>`;
  return `<article class="post" data-id="${key(p)}" aria-label="${esc(p.title)}" style="${tint(p)}">
  <div class="cardhead"><button class="identity" data-filter="${esc(p.topic)}"><span class="round">${icon(topic(p.topic)[0])}</span><span style="text-align:left"><b>${esc(p.topic)}</b><span class="tiny">${esc(p.issuer)} · ${date(p.date)}</span></span></button>
- <span class="position" aria-label="Post ${i+1} of ${visible.length}">${i+1} / ${visible.length}</span>${act('more','more','Post options')}</div>
+ ${badge}<span class="position" aria-label="Post ${i+1} of ${visible.length}">${i+1} / ${visible.length}</span>${act('more','more','Post options')}</div>
  <button class="poster" data-op="zoom" title="Open full-size infographic" aria-label="Enlarge ${esc(p.title)}">${imageTag(p,i)}</button>
  <div class="actionline"><div class="actions">${act('like','heart','Like','heart')}${act('share','share','Share post')}${act('save','save','Save','save')}${act('zoom','expand','Full screen')}</div>
  <button class="read" data-op="read">Read details ${icon('arrow')}</button></div>
@@ -122,7 +276,7 @@ function render(anchor=''){
   const msg=terms.length?'Try a department, topic or different keyword.':groups[page]?'Tap the '+(page==='Saved'?'bookmark':'heart')+' on a story to keep it here on this device.':'Try another topic.';
   feeds.innerHTML=`<div class="empty">${icon(pages[page])}<h2>${terms.length?'No results':'Nothing here yet'}</h2><p>${msg}</p><button class="go" data-page="Feed">Browse all news</button></div>`;
  }
- stories(visible[0]?.id);updateMarks();
+ stories(visible[0]?.id);updateMarks();syncSeen();watchFeed();
  const pos=visible.findIndex(p=>key(p)===anchor);
  if(swiping)feeds.scrollTop=Math.max(0,pos)*feeds.clientHeight;
  else{
@@ -169,7 +323,7 @@ function openPanel(p,type){
  const revised=p.id==='women';
   const publicLink=shareLink(p);
   const update=!p.update?'':ext(channel+'/'+p.update,'wa',revised?'Original WhatsApp post (old event date)':'Open this post on WhatsApp');
-  const copyLabel=!p.update?'Copy tour link':revised?'Copy corrected story link':'Copy WhatsApp post link';
+  const copyLabel='Copy poster link';
   const source=(p.source?ext(p.source,'doc',p.id==='portal'?'Read the PIB release':'Open official PDF'):'')+(p.second?ext(p.second,'out','Read the PIB release'):'');
   const pdf=!p.update&&!p.embedded?ext('cards/'+p.id+'.pdf','doc','Open tour poster PDF'):'';
   const download=pdf+'<a class="dialogline" href="'+image(p)+'" download="Sarkari-News-Dekha-'+p.id+'.png">'+icon('down')+'Download infographic</a>';
@@ -183,7 +337,7 @@ function openPanel(p,type){
     <hr>${source}${update}${download}</div>`;
   }else if(type==='share'){
    title='Share this post';
-   html='<p>'+esc(p.title)+'</p>'+ext('https://wa.me/?text='+encodeURIComponent(p.title+'\n'+publicLink),'wa','Share on WhatsApp')+option('copy','link',copyLabel)+download;
+   html='<p>'+esc(p.title)+'</p><a class="posterURL" href="'+publicLink+'">'+publicLink+'</a>'+option('copy','link',copyLabel)+(navigator.share?option('native','share','Share via…'):'')+ext('https://wa.me/?text='+encodeURIComponent(p.title+'\n'+publicLink),'wa','Share on WhatsApp')+download;
   }else{
    title='Post options';html=update+option('copy','link',copyLabel)+download+source+option('read','doc','Read story details');
   }
@@ -258,6 +412,7 @@ document.addEventListener('click',e=>{
  const b=e.target.closest('button,[data-op]');
  if(!b)return;
  const d=b.dataset;
+ if(d.page==='Browse'){openLibrary();return}
  if(d.page){change(d.page);return}
  if(d.jump){jump(d.jump);return}
  if(d.topic!==undefined){panel.close();change('Feed',d.topic);return}
@@ -271,6 +426,7 @@ document.addEventListener('click',e=>{
  case 'close':panel.close();break;
  case 'share':case 'more':case 'read':case 'zoom':openPanel(p,d.op);break;
  case 'copy':copyLink(p);break;
+ case 'native':navigator.share({title:p.title,url:shareLink(p)}).catch(e=>{if(e.name!=='AbortError')copyLink(p)});break;
 
  }
 });
@@ -827,7 +983,7 @@ const viewer=(()=>{
  const reduce=matchMedia('(prefers-reduced-motion: reduce)');
  const cover=$('meta[name="theme-color"]');
  const fx=createLightStage(dlg,print,reduce);
- $('.reader-brand').onclick=()=>{if(!travelling&&zoom===1)fx.replay()};
+ $('.reader-brand').onclick=()=>{if(!travelling&&zoom===1){fx.replay();resumeViewing()}};
  const arrows={ArrowLeft:-1,ArrowUp:-1,PageUp:-1,ArrowRight:1,ArrowDown:1,PageDown:1};
  const colors={'Health':'36,125,137','Sports':'180,84,39','Promotions':'191,116,56','Pensions':'104,88,162','Transfers':'40,115,140','Digital services':'40,115,191','Training':'48,105,170'};
  let list=[],index=0,generation=0,travelling=false,vertical=false,w=0,h=0;
@@ -849,6 +1005,7 @@ const viewer=(()=>{
   $('#storyCount').innerHTML='<b>'+format(index+1)+'</b><span>/</span>'+format(list.length);
   $('#storyCount').setAttribute('aria-label','Poster '+(index+1)+' of '+list.length+'. '+story.title);
   $('#storyTopic').textContent=story.topic;
+  $('#readFlag').dataset.seen=key(story);syncSeen();
   $('#storyDate').textContent=story.issuer+' · '+date(story.date);
   $('.meter div').style.width=(index+1)*100/list.length+'%';
   dlg.style.setProperty('--glow',colors[story.topic]||'52,119,150');
@@ -1153,10 +1310,10 @@ const viewer=(()=>{
   clearTap();
   const next=index+dir;
   if(next<0||next>=list.length){
-   message(next<0?'First poster':'Last poster',850);return;
+   message(next<0?'First poster':'Last poster · Browse to see more',1350);return;
   }
   const token=++generation;
-  fx.skip();setZoom(1);travelling=true;message('');
+  stopWatching();fx.skip();setZoom(1);travelling=true;$('#browseReader').disabled=true;message('');
   const loading=setTimeout(()=>{if(token===generation)message('Loading poster…',0)},270);
   try{
    const photo=await loadPhoto(list[next]);
@@ -1166,7 +1323,7 @@ const viewer=(()=>{
    if(!previous)print.replaceChildren(photo);
    else await turn(previous,photo,dir);
    if(generation!==token||!dlg.open)return;
-   index=next;refresh();
+   index=next;activePost=current();pausedId='';refresh();address(current());
    if(fx.enabled()&&!reduce.matches&&photo.animate){
     $('#storyCount b').animate([{opacity:0,transform:'translateY('+dir*10+'px)'},{opacity:1,transform:'translateY(0)'}],{duration:280,easing:'ease-out'});
     const arrow=dir>0?$('#next'):$('#previous');
@@ -1176,14 +1333,17 @@ const viewer=(()=>{
   }catch{if(token===generation)message('Could not load this poster. Try again.')}
   finally{
    clearTimeout(loading);
-   if(token===generation){clearMotion();travelling=false;transform()}
+   if(token===generation){clearMotion();travelling=false;$('#browseReader').disabled=false;transform();resumeViewing()}
   }
  }
- function start(p,initial=false){
+ function start(p,initial=false,collection=null){
   cancelTap();clearTap();clearMotion();message('');
-  list=visible.includes(p)?visible.slice():posts.slice();
+  const alreadyOpen=dlg.open;
+  watcher?.disconnect();stopWatching();pausedId='';
+  list=collection?collection.slice():visible.includes(p)?visible.slice():posts.slice();
   index=Math.max(0,list.indexOf(p));activePost=current();travelling=false;
   zoom=1;dx=dy=0;wheelUntil=wheelSum=wheelAt=0;pointers.clear();
+  $('#browseReader').disabled=false;
   const stamp=++generation;
   if(!dlg.open)dlg.showModal();
   cover.content='#080f1b';fit();refresh();
@@ -1195,16 +1355,20 @@ const viewer=(()=>{
   };
   $('#exitReader').focus({preventScroll:true});
   fx.open(current().topic,initial);
-  if(!initial&&history.state?.reader!==true){
-   try{history.pushState({reader:true},'',location.href);hasHistory=true}catch{}
-  }
+  if(!alreadyOpen)hasHistory=!initial&&online;
+  address(p,!alreadyOpen&&hasHistory);
+  watchPoster(p,img);
  }
  function exit(fromBack=false){
   if(!dlg.open)return;
   const story=current();generation++;travelling=false;clearTap();clearMotion();message('');
-  fx.close();pointers.clear();preload=[];dlg.close();print.replaceChildren();cover.content='#ffffff';
+  stopWatching();fx.close();pointers.clear();preload=[];dlg.close();print.replaceChildren();cover.content='#ffffff';
   if(hasHistory&&!fromBack)history.back();
+  else if(!fromBack)address(null);
+  document.title='Sarkari News Dekha';
   hasHistory=false;
+  if(!visible.includes(story)||page==='Calendar')change('Feed');
+  watchFeed();
   if(page==='Saved'||page==='Liked')render(key(story));
   const card=feeds.querySelector('article[data-id="'+key(story)+'"]');
   if(card){
@@ -1307,7 +1471,7 @@ const viewer=(()=>{
   if(travelling&&e.target.closest('.readerActions'))e.stopImmediatePropagation();
  },true);
  dlg.addEventListener('click',e=>e.stopPropagation());
- window.addEventListener('popstate',()=>{if(dlg.open&&hasHistory)exit(true)});
+
  $('#exitReader').onclick=()=>exit();
  $('#next').onclick=()=>move(1);$('#previous').onclick=()=>move(-1);
  $('#rIn').onclick=()=>setZoom(zoom*1.5);$('#rOut').onclick=()=>setZoom(zoom/1.5);$('#rFit').onclick=()=>setZoom(1);
@@ -1322,15 +1486,20 @@ const viewer=(()=>{
 })();
 $('#follow').href=channel;
 render();
-function openHash(){
- const id=location.hash.match(/^#post-([a-z0-9-]+)$/)?.[1];
- if(id&&get(id)){
-  if(panel.open)panel.close();
-  change('Feed');viewer.start(get(id),true);
- }
+function requestedPoster(){
+ const legacy=location.hash.match(/^#post-([a-z0-9-]+)$/);
+ const path=location.pathname.match(/^\/p\/([a-z0-9-]+)\/?$/);
+ return get(legacy?.[1]||path?.[1]);
 }
-window.addEventListener('hashchange',openHash);
-const firstPost=get(location.hash.match(/^#post-([a-z0-9-]+)$/)?.[1])||posts[0];
+function followAddress(){
+ const p=requestedPoster();
+ if(panel.open)panel.close();
+ if(p){change('Feed');viewer.start(p,true)}
+ else if(viewer.isOpen())viewer.exit(true);
+}
+window.addEventListener('popstate',followAddress);
+window.addEventListener('hashchange',()=>{if(location.hash.startsWith('#post-'))followAddress()});
+const firstPost=requestedPoster()||posts.find(p=>!seenAt(p))||posts[0];
 if(firstPost){
  history.scrollRestoration='manual';
  viewer.start(firstPost,true);
