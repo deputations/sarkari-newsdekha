@@ -715,7 +715,7 @@ function createLightStage(reader,frame,reduced){
   }
   if(phase<1){
    if(style===1)tunnel(clock,pulse*.55,phase);
-   interlude(phase);
+   interlude(Math.min(1,phase*1.31));
   }
   paint();wake();
  }
@@ -905,6 +905,182 @@ const viewer=(()=>{
   [.50,.15,28,0,310,.54],   // ascent
   [.32,0,-8,12,850,.18]     // burst
  ];
+ // Draw temporary fragments from the decoded destination image. Coordinates
+ // are in a 400 x 500 poster, with a margin for pieces approaching the edges.
+ function composePoster(photo,pattern,dir){
+  const paper=document.createElement('canvas'),surface=document.createElement('canvas');
+  const c=surface.getContext('2d'),source=paper.getContext('2d');
+  if(!c||!source||!window.Path2D)return;
+  const W=400,H=500,pad=90,pi=Math.PI,{sin,cos}=Math;
+  const px=Math.min(880,Math.max(320,Math.round(w*Math.min(1.6,devicePixelRatio||1)/4)*4))/W;
+  paper.width=W*px;paper.height=H*px;
+  source.drawImage(photo,0,0,paper.width,paper.height);
+  surface.width=Math.ceil((W+pad*2)*px);surface.height=Math.ceil((H+pad*2)*px);
+  surface.style.cssText='position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:calc(var(--w) * 1.45);height:calc(var(--h) * 1.36);pointer-events:none';
+  surface.dataset.formation=['rings','jigsaw','pixels','checkerboard','wave','fold','zipper','columns','prism'][pattern];
+  spark.replaceChildren(surface);
+  const unit=v=>clamp(v,0,1);
+  const ease=v=>{const x=unit(v);return x*x*(3-2*x)};
+  const slice=(x,y,b,h,X,Y,B,A)=>c.drawImage(paper,x*px,y*px,b*px,h*px,X,Y,B,A);
+  const picture=()=>c.drawImage(paper,0,0,W,H);
+  let seed=936+pattern;
+  const random=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296);
+  const pieces=[];
+  // Each adjacent pair traverses the same curved tab in opposite directions.
+  if(pattern===1){
+   const edge=(path,x,y,dx,dy,tab)=>{
+    const point=(u,v)=>[x+u*dx+v*dy*tab,y+u*dy-v*dx*tab];
+    if(tab){
+     path.lineTo(...point(.36,0));
+     path.bezierCurveTo(...point(.48,0),...point(.27,.2),...point(.5,.2));
+     path.bezierCurveTo(...point(.73,.2),...point(.52,0),...point(.64,0));
+    }
+    path.lineTo(x+dx,y+dy);
+   };
+   for(let j=0;j<5;j++)for(let i=0;i<4;i++){
+    const x=i*100,y=j*100,tab=(i+j)%2?1:-1,path=new Path2D();
+    path.moveTo(x,y);
+    edge(path,x,y,100,0,j?tab:0);
+    edge(path,x+100,y,0,100,i<3?-tab:0);
+    edge(path,x+100,y+100,-100,0,j<4?tab:0);
+    edge(path,x,y+100,0,-100,i?-tab:0);
+    path.closePath();
+    pieces.push({path,x:x+50,y:y+50,dx:(i-1.5)*64+random()*68-34,dy:(j-2)*46+random()*66-33,
+     spin:(random()-.5)*1.85,delay:.23*random()+.17*(dir>0?j:4-j)/4});
+   }
+  }
+  if(pattern===2){
+   for(let y=0;y<H;y+=10)for(let x=0;x<W;x+=10){
+    const a=random()*pi*2,r=45+random()*164;
+    pieces.push({x,y,dx:r*cos(a),dy:r*sin(a),delay:.24*random()+.32*(dir>0?y:H-y)/H});
+   }
+  }
+  if(pattern===8){
+   // A triangulated sheet with shared vertices, so the facets fit exactly.
+   const grid=Array.from({length:6},(_,j)=>Array.from({length:5},(_,i)=>[
+    i*100+(i&&i<4?random()*54-27:0),j*100+(j&&j<5?random()*54-27:0)]));
+   const shard=(a,b,d)=>{
+    const path=new Path2D();path.moveTo(...a);path.lineTo(...b);path.lineTo(...d);path.closePath();
+    const x=(Math.min(a[0],b[0],d[0])+Math.max(a[0],b[0],d[0]))/2;
+    const y=(Math.min(a[1],b[1],d[1])+Math.max(a[1],b[1],d[1]))/2;
+    pieces.push({path,x,y,dx:(x-200)*.84,dy:(y-250)*.84,spin:(random()-.5)*3.4,delay:Math.hypot(x-200,y-250)/830+random()*.12});
+   };
+   for(let j=0;j<5;j++)for(let i=0;i<4;i++){
+    const a=grid[j][i],b=grid[j][i+1],d=grid[j+1][i],e=grid[j+1][i+1];
+    if((i+j)%2){shard(a,b,d);shard(d,b,e)}else{shard(a,b,e);shard(a,d,e)}
+   }
+  }
+  // Cut each irregular piece only once. A single texture atlas keeps
+  // per-frame work to one bounded image draw per moving piece.
+  let atlas;
+  if(pattern===1||pattern===8){
+   const cell=Math.ceil(160*px),cols=pattern===1?4:6;
+   atlas=document.createElement('canvas');
+   atlas.width=cols*cell;atlas.height=Math.ceil(pieces.length/cols)*cell;
+   const a=atlas.getContext('2d');
+   pieces.forEach((p,i)=>{
+    p.u=i%cols*cell;p.v=Math.floor(i/cols)*cell;p.size=cell;
+    a.save();a.translate(p.u+cell/2,p.v+cell/2);a.scale(px,px);a.translate(-p.x,-p.y);
+    a.clip(p.path);a.drawImage(paper,0,0,W,H);
+    a.lineWidth=2.7;a.strokeStyle=pattern===1?'#ffdd95':'#87e8ff';a.stroke(p.path);
+    a.restore();
+   });
+  }
+  function assemble(t){
+   for(const p of pieces){
+    const q=ease((t-p.delay)/(pattern===1?.59:.49)),r=1-q;
+    if(!q)continue;
+    c.save();c.globalAlpha=unit(q*4);
+    const scale=1-r*(pattern===1?.47:.87);
+    c.translate(p.x+r*p.dx,p.y+r*p.dy);c.rotate(p.spin*dir*r);c.scale(scale,scale);
+    const size=p.size/px;
+    c.drawImage(atlas,p.u,p.v,p.size,p.size,-size/2,-size/2,size,size);c.restore();
+   }
+  }
+  function pixels(t){
+   for(const p of pieces){
+    const q=ease((t-p.delay)/.44),r=1-q;
+    if(!q)continue;
+    const size=2+8.15*q;
+    const x=p.x+5-size/2+r*p.dx+dir*sin(q*pi)*32,y=p.y+5-size/2+r*p.dy;
+    c.globalAlpha=unit(4*q);
+    slice(p.x,p.y,10,10,x,y,size,size);
+   }
+  }
+  function wave(t){
+   // Each slender column samples its real part of the poster and follows
+   // the crest with a phase lag. The height and displacement both settle.
+   for(let x=0;x<W;x+=2){
+    const u=dir>0?x/W:1-x/W,q=unit((t-.31*u)/.69);
+    if(!q)continue;
+    const r=1-ease(q),phase=pi*(3.1*u-2.5*t);
+    const a=H*(1-.65*r+.13*r*cos(phase)),y=(H-a)/2+r*120*sin(phase);
+    c.globalAlpha=unit(q*4);
+    slice(x,0,2,H,x,y,2.35,a);
+   }
+  }
+  function rings(t){
+   for(let i=0;i<10;i++){
+    const q=ease((t-i*.047)/.57);
+    if(!q)continue;
+    c.save();c.translate(200,250);c.rotate(dir*(i%2?1:-1)*(1-q)*1.44);
+    c.beginPath();c.arc(0,0,33*(i+q),0,2*pi);
+    if(i)c.arc(0,0,33*i,0,2*pi,true);
+    c.clip('evenodd');c.globalAlpha=unit(q*3);c.translate(-200,-250);picture();c.restore();
+   }
+  }
+  function checker(t){
+   for(let j=0;j<10;j++)for(let i=0;i<8;i++){
+    const odd=(i+j)%2,q=unit((t-odd*.28-(dir>0?j+i:16-j-i)*.023)/.35);
+    if(!q)continue;
+    const z=sin(q*pi/2),b=odd?50:50*z,a=odd?50*z:50;
+    const x=i*50+(50-b)/2,y=j*50+(50-a)/2;
+    c.globalAlpha=.5+.5*z;slice(i*50,j*50,50,50,x,y,b,a);
+    c.globalAlpha=(1-z)*.72;c.fillStyle=odd?'#ffbc57':'#2063b1';c.fillRect(x,y,b,a);
+   }
+  }
+  function fold(t){
+   const q=ease(t),r=1-q,s=.08+.92*q;
+   for(let i=0;i<8;i++){
+    const sign=i%2?1:-1;
+    c.save();c.translate(200+(i-4)*50*s,(1+sign)*26*r);
+    c.transform(s,-sign*1.04*r,0,1-.21*r,0,0);
+    slice(i*50,0,50,H,0,0,50.25,H);
+    c.globalAlpha=(sign===1?.66:.31)*r;c.fillStyle=sign===1?'#081729':'#fff6cc';c.fillRect(0,0,50,H);
+    c.restore();
+   }
+  }
+  function zipper(t){
+   for(let i=0;i<20;i++){
+    const sign=dir*(i%2?1:-1),q=ease((t-i*.024)/.54);
+    if(!q)continue;
+    const x=sign*(1-q)*380;
+    c.globalAlpha=unit(q*3);slice(0,i*25,W,25,x,i*25,W,25);
+    c.fillStyle=i%2?'#ff9248':'#9ee6ff';c.fillRect(x+(sign<0?W:0),i*25,3*(1-q),25);
+   }
+  }
+  function columns(t){
+   for(let i=0;i<16;i++){
+    const lag=Math.abs(i-7.5)*.057,q=unit((t-lag)/.56);
+    if(!q)continue;
+    const a=H*ease(q),x=25*i;
+    slice(x,0,25,a,x,dir>0?H-a:0,25,a);
+    c.fillStyle='#ffd379';c.fillRect(x,dir>0?H-a:a,25,3*(1-q));
+   }
+  }
+  const draw=[rings,assemble,pixels,checker,wave,fold,zipper,columns,assemble][pattern];
+  return t=>{
+   c.setTransform(px,0,0,px,pad*px,pad*px);
+   c.clearRect(-pad,-pad,W+pad*2,H+pad*2);
+   c.save();
+   const s=1-.24*(1-ease(t));
+   c.translate(200,250);c.scale(s,s);c.translate(-200,-250);
+   if(t<1)draw(t);
+   if(t>.93){c.globalAlpha=ease((t-.93)/.07);picture()}
+   c.restore();
+  };
+ }
+
  async function turn(old,photo,dir){
   if(!photo.animate||reduce.matches||!fx.enabled()){print.replaceChildren(photo);return}
   const story=list[index+dir];
@@ -917,16 +1093,32 @@ const viewer=(()=>{
    const x=vertical?w*cross:along,y=vertical?-along:h*cross;
    return 'perspective(1800px) translate3d('+x+'px,'+y+'px,'+(-depth*f)+'px) rotateX('+(vertical?n*bend:0)+'deg) rotateY('+(vertical?0:n*bend)+'deg) rotateZ('+n*roll+'deg) scale('+(1-(1-scale)*f)+')';
   }
+  let draw;
+  try{draw=composePoster(photo,pattern,dir)}catch{spark.replaceChildren()}
   photo.style.opacity='0';print.append(photo);old.setAttribute('aria-hidden','true');
   fx.travel(dir,story.topic,pattern);
   const leaving=old.animate([
    {transform:pose(0),opacity:1},{transform:pose(.48),opacity:.86,offset:.52},{transform:pose(1),opacity:0}
-  ],{duration:turnTime(.34),easing:'cubic-bezier(.42,.02,.8,.7)',fill:'both'});
+  ],{duration:turnTime(.26),easing:'cubic-bezier(.42,.02,.8,.7)',fill:'both'});
+  // Use the same clock for the fragments and the real photograph.
+  // Fade in the decoded image only after all its pieces are in position.
   const arriving=photo.animate([
-   {transform:pose(-1),opacity:0},{transform:pose(-.56),opacity:1,offset:.42},{transform:pose(0),opacity:1}
-  ],{duration:posterTurnMs-turnTime(.48),delay:turnTime(.48),easing:'cubic-bezier(.24,.54,.27,1)',fill:'both'});
-  transition.push(leaving,arriving);
+   {opacity:0},{opacity:0,offset:draw ? .94 : .26},{opacity:1}
+  ],{duration:posterTurnMs,fill:'both'});
+  let frame=0;
+  function paintPoster(){
+   if(!fx.enabled()||reduce.matches){leaving.finish();arriving.finish();return}
+   const progress=(arriving.currentTime||0)/posterTurnMs;
+   if(draw&&progress>=.26){
+    try{draw(clamp((progress-.26)/.68,0,1))}
+    catch{leaving.finish();arriving.finish();return}
+   }
+   if(progress<1)frame=requestAnimationFrame(paintPoster);
+  }
+  transition.push(leaving,arriving,{cancel:()=>cancelAnimationFrame(frame)});
+  frame=requestAnimationFrame(paintPoster);
   await arriving.finished.catch(()=>{});
+  cancelAnimationFrame(frame);
   photo.style.opacity='';old.remove();
  }
  async function move(dir){
