@@ -527,41 +527,43 @@ function stories(exclude){
  $('#stories').innerHTML=list.map(p=>`<button class="side-story" data-jump="${key(p)}" style="${tint(p)}"><span class="thumb thumb-${p.id}"><img src="${image(p)}" alt=""></span><span><strong>${esc(p.title)}</strong><span class="tiny">${esc(p.topic)}</span></span></button>`).join('');
 }
 function imageTag(p,i){return `<img draggable="false" src="${displayImage(p)}" width="1600" height="2000" alt="${esc(p.title)}" loading="${i<2?'eager':'lazy'}" fetchpriority="${i===0?'high':'auto'}" decoding="async">`}
-// Only load the ski course while Auli is visible. The normal poster remains
-// available to downloads, previews and browsers without canvas support.
-const isAuli=p=>online&&p?.id==='auli';
+// Opt in only when a corresponding animated edition has been authored.
+const animatedIds=new Set(['emergency','portal','ehrms','chess','women','training','transfers','deputy','director','auli','uttarkashi-harsil','sikkim-gangtok']);
+const hasStory=p=>online&&animatedIds.has(p?.id);
 const controlEvent=e=>e.composedPath().some(el=>el?.matches?.('button,a,input,select'));
-let feedSki=null,readerSki=null;
-function wakeSki(){
+const feedPlayers=new Set();
+let readerPlayer=null;
+function syncPlayers(){
  if(!panel.isConnected)return;
  const reader=$('#reader').open;
- for(const s of [feedSki,readerSki]){
+ for(const s of [...feedPlayers,readerPlayer]){
   if(s?.player)s.player.visible(!document.hidden&&!panel.open&&s.visible&&reader===s.full&&s.el.isConnected);
  }
 }
-function removeSki(s){
+function unmountStory(s){
  if(!s)return;
  s.dead=true;s.observer?.disconnect();s.player?.dispose();s.el.remove();
  if(s.full)$('#reader').classList.remove('skiMode');
 }
-function attachSki(holder,full,onOriginal,manual=false){
+function mountStory(holder,post,full,onOriginal,manual=false){
  const el=document.createElement('div');
- el.className='skiView';el.setAttribute('role','region');el.setAttribute('aria-label','Auli animated tour');
+ el.className='skiView';el.setAttribute('role','region');el.setAttribute('aria-label',post.title+' · Animated story');
  const s={el,full,visible:full,dead:false};
  async function load(){
   if(s.dead||s.loading||s.player)return;
   s.loading=true;
   try{
-   const module=await import('./auli-story.js?v=2');
-   if(s.dead||!holder.isConnected)return;
+   const module=post.id==='auli'?await import('./auli-story.js?v=2'):await import('./stories/player.js?v=1');
+   if(s.dead||!holder.isConnected||(!full&&!s.visible))return;
    holder.append(el);
    s.player=module.mount(el,{
+    post,
     autoplay:manual||!$('#reader').classList.contains('effects-off'),
     original:onOriginal,
     details(html){
      if(s.dead||panel.open)return;
      panel.className='skiDetails';
-     inner.innerHTML='<div class="dialogtop"><h2 id="dtitle">Auli · 9–14 February 2027</h2>'+act('close','close','Close')+'</div><div class="dialogbody detail">'+html+'</div>';
+     inner.innerHTML='<div class="dialogtop"><h2 id="dtitle">'+esc(post.title)+'</h2>'+act('close','close','Close')+'</div><div class="dialogbody detail">'+html+'</div>';
      panel.showModal();panel.scrollTop=0;
      inner.querySelector('[data-op=close]').focus({preventScroll:true});
     }
@@ -570,11 +572,16 @@ function attachSki(holder,full,onOriginal,manual=false){
     $('#reader').classList.add('skiMode');
     $('#skiPlay').hidden=true;
    }
-   el.classList.add('loaded');wakeSki();
+   el.classList.add('loaded');
+   if(full&&manual===false&&!$('#reader').classList.contains('effects-off')&&el.animate){
+    el.animate([{opacity:.1,transform:'translateY(12px) scale(.975)'},{opacity:1,transform:'none'}],{duration:550,easing:'ease-out'});
+   }
+   syncPlayers();
   }catch(err){
-   removeSki(s);
+   if(s.dead)return;
+   unmountStory(s);
    if(full){onOriginal();viewer.notify('Animation unavailable. Showing original poster.')}
-  }
+  }finally{s.loading=false}
  }
  if(full)load();
  else if(window.IntersectionObserver){
@@ -582,25 +589,27 @@ function attachSki(holder,full,onOriginal,manual=false){
    if(s.dead)return;
    s.visible=entry.isIntersecting&&entry.intersectionRatio>=.35;
    if(s.visible&&!$('#reader').open)load();
-   wakeSki();
+   syncPlayers();
   },{threshold:[0,.35]});
   s.observer.observe(holder);
- }else{s.visible=true;load()}
+ }else{s.visible=false}
  s.load=load;
  return s;
 }
 function feedAnimation(){
- removeSki(feedSki);feedSki=null;
- const holder=$('.skiCard');
- if(!holder)return;
- feedSki=attachSki(holder,false,()=>viewer.start(get('auli'),false,null,true));
+ for(const player of feedPlayers)unmountStory(player);
+ feedPlayers.clear();
+ for(const holder of all('#feed .skiCard')){
+  const post=get(holder.closest('article').dataset.id);
+  feedPlayers.add(mountStory(holder,post,false,()=>viewer.start(post,false,null,true)));
+ }
 }
 new MutationObserver(()=>{
  if(!panel.isConnected)return;
- if(!$('#reader').open&&feedSki?.visible)feedSki.load();
- wakeSki()
+ if(!$('#reader').open)for(const s of feedPlayers)if(s.visible)s.load();
+ syncPlayers()
 }).observe($('#reader'),{attributes:true,attributeFilter:['open']});
-new MutationObserver(wakeSki).observe(panel,{attributes:true,attributeFilter:['open']});
+new MutationObserver(syncPlayers).observe(panel,{attributes:true,attributeFilter:['open']});
 
 function item(p,i){
  const badge=(dueLabel(p)||labelPriority(p))+'<span class="readFlag" data-seen="'+key(p)+'"></span>';
@@ -608,7 +617,7 @@ function item(p,i){
  return `<article class="post" data-id="${key(p)}" aria-label="${esc(p.title)}" style="${tint(p)}">
  <div class="cardhead"><button class="identity" data-filter="${esc(p.topic)}"><span class="round">${icon(topic(p.topic)[0])}</span><span style="text-align:left"><b>${esc(p.topic)}</b><span class="tiny">${esc(p.issuer)} · ${date(p.date)}</span></span></button>
  <span class="cardFlags">${badge}</span><span class="position" aria-label="Post ${i+1} of ${visible.length}">${i+1} / ${visible.length}</span>${act('more','more','Post options')}</div>
- ${isAuli(p)?`<div class="poster skiCard" data-op="zoom">${imageTag(p,i)}</div>`:`<button class="poster" data-op="zoom" title="Open full-size infographic" aria-label="Enlarge ${esc(p.title)}">${imageTag(p,i)}</button>`}
+ ${hasStory(p)?`<div class="poster skiCard" data-op="zoom">${imageTag(p,i)}</div>`:`<button class="poster" data-op="zoom" title="Open full-size infographic" aria-label="Enlarge ${esc(p.title)}">${imageTag(p,i)}</button>`}
  <div class="actionline"><div class="actions">${act('like','heart','Like','heart')}${act('share','share','Share post')}${act('save','save','Save','save')}${act('zoom','expand','Full screen')}</div>
  <button class="read" data-op="read">Read details ${icon('arrow')}</button></div>
  <p class="caption"><strong>${esc(p.title)}</strong> &nbsp;${esc(p.caption)}</p></article>`;
@@ -814,7 +823,7 @@ document.addEventListener('click',e=>{
  const d=b.dataset;
  if(d.page==='Browse'){openLibrary();return}
  if(d.page){change(d.page);return}
- if(d.jump){if(isAuli(get(d.jump)))viewer.start(get(d.jump));else jump(d.jump);return}
+ if(d.jump){if(hasStory(get(d.jump)))viewer.start(get(d.jump));else jump(d.jump);return}
  if(d.topic!==undefined){panel.close();change('Feed',d.topic);return}
  if(d.mode){changeMode(d.mode);return}
  if(d.filter!==undefined){change('Feed',d.filter);return}
@@ -1388,36 +1397,36 @@ const viewer=(()=>{
   const restart=dlg.classList.contains('skiMode');if(restart)closeStory();
   fx.replay();if(restart)openStory();resumeViewing()
  }};
- const skiButton=$('#skiPlay');
- let skiToken=0;
+ const animationButton=$('#skiPlay');
+ let storyToken=0;
  function closeStory(){
-  skiToken++;removeSki(readerSki);readerSki=null;
-  dlg.classList.remove('skiMode','skiOriginal','skiPending');skiButton.hidden=true;
+  storyToken++;unmountStory(readerPlayer);readerPlayer=null;
+  dlg.classList.remove('skiMode','skiOriginal','skiPending');animationButton.hidden=true;
  }
  function original(){
-  closeStory();dlg.classList.add('skiOriginal');skiButton.hidden=false;
-  fit();fx.wake();skiButton.focus({preventScroll:true})
+  closeStory();dlg.classList.add('skiOriginal');animationButton.hidden=false;
+  fit();fx.wake();animationButton.focus({preventScroll:true})
  }
  function openStory(manual=false){
   closeStory();
-  if(!isAuli(current())||!dlg.open)return;
+  if(!hasStory(current())||!dlg.open)return;
   if(!manual&&(reduce.matches||!fx.enabled())){original();return}
-  const token=skiToken;
+  const token=storyToken;
   dlg.classList.add('skiPending');
   const ready=()=>{
-   if(token!==skiToken||!dlg.open||!isAuli(current()))return;
+   if(token!==storyToken||!dlg.open||!hasStory(current()))return;
    dlg.classList.remove('skiPending');
    if(!manual&&!fx.enabled()){original();return}
-   readerSki=attachSki(stage,true,original,manual);
+   readerPlayer=mountStory(stage,current(),true,original,manual);
   };
   const intro=print.getAnimations?.().find(a=>a.playState==='running'||a.pending);
   if(intro)intro.finished.then(ready,ready);else ready();
  }
- skiButton.onclick=()=>{setZoom(1);fit();openStory(true);$('#exitReader').focus({preventScroll:true})};
+ animationButton.onclick=()=>{setZoom(1);fit();openStory(true);$('#exitReader').focus({preventScroll:true})};
  $('#motionToggle').addEventListener('click',()=>{
-  readerSki?.player?.motion(fx.enabled());feedSki?.player?.motion(fx.enabled())
+  readerPlayer?.player?.motion(fx.enabled());for(const s of feedPlayers)s.player?.motion(fx.enabled())
  });
- reduce.addEventListener('change',e=>{if(e.matches){readerSki?.player?.motion(false);feedSki?.player?.motion(false)}});
+ reduce.addEventListener('change',e=>{if(e.matches){readerPlayer?.player?.motion(false);for(const s of feedPlayers)s.player?.motion(false)}});
  const arrows={ArrowLeft:-1,ArrowUp:-1,PageUp:-1,ArrowRight:1,ArrowDown:1,PageDown:1};
  const colors={'Health':'36,125,137','Sports':'180,84,39','Promotions':'191,116,56','Pensions':'104,88,162','Transfers':'40,115,140','Digital services':'40,115,191','Training':'48,105,170'};
  let list=[],index=0,generation=0,travelling=false,vertical=false,w=0,h=0;
@@ -1756,7 +1765,7 @@ const viewer=(()=>{
    const previous=print.lastElementChild;
    const fromStory=dlg.classList.contains('skiMode');
    closeStory();
-   if(!previous||isAuli(list[next])||fromStory){
+   if(!previous||hasStory(list[next])||fromStory){
     print.replaceChildren(photo);
     if(fromStory&&photo.animate&&fx.enabled()&&!reduce.matches){
      photo.animate([{opacity:.15,transform:'scale(.94)'},{opacity:1,transform:'scale(1)'}],{duration:480,easing:'ease-out'});
@@ -1799,7 +1808,7 @@ const viewer=(()=>{
   };
   $('#exitReader').focus({preventScroll:true});
   fx.open(current().topic,initial);
-  if(isAuli(p)&&staticView)original();else openStory();
+  if(hasStory(p)&&staticView)original();else openStory();
   if(!alreadyOpen)hasHistory=!initial&&online;
   address(p,!alreadyOpen&&hasHistory);
   watchPoster(p,img);

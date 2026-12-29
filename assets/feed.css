@@ -586,7 +586,7 @@ dialog.library[open]{display:flex;flex-direction:column;width:min(610px,96vw);he
  #reader #browseReader{left:55px}
 }
 
-/* Auli's animated edition lives in the same reader and uses its controls. */
+/* Animated editions share the reader and its controls. */
 @font-face{font-family:AuliPeak;src:url(auli-normal.woff2) format('woff2');font-weight:800;font-display:swap}
 @font-face{font-family:AuliPeak;src:url(auli-italic.woff2) format('woff2');font-weight:800;font-style:italic;font-display:swap}
 .skiView{position:absolute;inset:0;z-index:2;visibility:hidden;overflow:hidden;background:#06172c}

@@ -1,0 +1,91 @@
+:host{container-type:size;display:block;isolation:isolate;color:white;font:16px/1.42 DM,Arial,sans-serif;user-select:none;text-align:left;cursor:default}
+*{box-sizing:border-box}button{appearance:none;color:inherit;background:none;border:0;padding:0;font:inherit;cursor:pointer;touch-action:manipulation}button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}button:hover{color:var(--accent)}
+#edition{position:absolute;inset:0;overflow:hidden;background:var(--ink);--pad:4.6cqw}
+#visual{position:absolute;inset:0 0 0 43%;overflow:hidden;background:linear-gradient(165deg,#315168,var(--ink))}
+#visual:after{content:'';position:absolute;inset:0;background:linear-gradient(90deg,var(--ink) 0,var(--ink) 9%,transparent 41%),linear-gradient(180deg,#01112388,transparent 23%,transparent 46%,#0013298c 69%,var(--ink) 91%)}
+.photo{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 46%;will-change:transform;filter:saturate(.97)}
+#illustration{position:absolute;z-index:1;width:84%;height:auto;aspect-ratio:440/166;bottom:18%;right:0;pointer-events:none}
+header,footer{display:flex;position:absolute;z-index:3;left:var(--pad);right:var(--pad);align-items:center;justify-content:space-between}
+header{top:3.2%}header img{width:min(32cqw,325px);margin-left:-1.55cqw;clip-path:inset(16.82% 3.12% 9.5% 4.4%)}
+#original,#info,.transport{background:#071b30dc;border:1px solid #ffffff6b;border-radius:34px;padding:8px 13px;font-weight:700;font-size:clamp(11px,1.44cqw,15px);white-space:nowrap}
+#story{position:absolute;z-index:2;left:var(--pad);top:47%;width:45%;transform:translateY(-50%);font-size:min(1.95cqw,2.95cqh)}
+#story h1{font:800 3.22em/.98 AuliPeak,Impact,sans-serif;letter-spacing:-.01em;text-transform:uppercase;margin:.17em 0 .28em;text-wrap:balance}
+#story h1 span{display:block;color:var(--accent)}
+#story p{font-size:1.01em;line-height:1.43;text-wrap:pretty;margin:0;color:#eff7ff}
+#story p:empty{display:none}
+#story .kicker{font-size:.73em;letter-spacing:.09em;color:var(--accent);text-transform:uppercase;font-weight:700;line-height:1.35}
+#story .kicker:before{content:'';display:inline-block;background:var(--accent);width:1.4em;height:3px;margin-right:.6em;vertical-align:middle}
+#story .rows{margin-top:.72em}
+.row{display:flex;align-items:center;gap:.65em;border-top:1px solid #ffffff40;padding:.45em 0;font-size:.92em}
+.row b{color:var(--accent);min-width:26%;font-weight:700}
+.row span{flex:1}
+.row strong{font:800 1.55em/1 AuliPeak,Impact,sans-serif}
+#story.dense h1{font-size:2.48em}
+#story.dense p{font-size:.91em}
+#story.dense .row{font-size:.87em;padding:.35em 0}
+#story .person{display:grid;grid-template-columns:auto 1fr;gap:.22em .75em}
+#story .person strong{grid-column:2;font:400 1em/1.32 DM,Arial,sans-serif;color:#cfe3f9}
+#story .person span{font-weight:700;font-size:1.1em}
+#story .person b{grid-row:1/3;font-size:.93em}
+.bus #story h1,.cable #story h1,.sprint #story h1,.plane #story h1{font-style:italic}
+.chess #story h1,.honours #story h1,.orbit #story h1{font:600 2.54em/1.04 Fraunces,Georgia,serif;text-transform:none;letter-spacing:-.035em}
+.chess #story.dense h1,.honours #story.dense h1,.orbit #story.dense h1{font-size:2em}
+#cue{position:absolute;z-index:2;bottom:13.8%;right:var(--pad);display:flex;align-items:center;gap:.8em;font:700 clamp(11px,1.4cqw,16px) DM,sans-serif;letter-spacing:.08em;color:var(--accent)}
+#cue:before{content:'';height:5px;width:5px;box-shadow:0 0 10px var(--accent);background:var(--accent);border-radius:50%}
+footer{bottom:3%;gap:1.5cqw}
+#chapters{display:flex;flex:1;width:100%;gap:5px}
+#chapters button{flex:1;position:relative;font-size:clamp(10px,1.33cqw,16px);padding:13px 0 4px;font-weight:700;line-height:1.2;color:#c1d4e0;text-align:left;white-space:nowrap}
+#chapters button[aria-current=true]{color:var(--accent)}
+#chapters i{position:absolute;left:0;right:0;top:2px;height:4px;overflow:hidden;background:#ffffff36;border-radius:8px}
+#chapters i:after{content:'';position:absolute;inset:0;background:var(--accent);transform:scaleX(var(--played,0));transform-origin:left}
+#controls{display:flex;align-items:center;gap:7px}
+.transport{width:clamp(31px,4.1cqw,46px);aspect-ratio:1;padding:0;display:grid;place-items:center}
+#play{background:white;color:var(--ink)}
+.transport svg{width:17px;height:17px;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;fill:none}
+#source{position:absolute;bottom:14%;left:var(--pad);font-size:clamp(10px,1.28cqw,15px);color:#c6d8e4;z-index:2}
+#story.long h1{font-size:2.32em}
+@container (max-aspect-ratio:1/1){
+ #visual{inset:0 0 auto;height:45%}
+ #visual:after{background:linear-gradient(#05142266,transparent 28%,#05132108 44%,#0614285c 67%,var(--ink) 100%)}
+ #illustration{width:min(72%,46cqh);bottom:2%;right:1%}
+ header{top:2.25%}header img{width:49cqw;margin-left:-2.3cqw}
+ #original{font-size:clamp(10px,3cqw,14px);padding:7px 9px}
+ #cue{bottom:auto;top:39%;right:auto;left:var(--pad);font-size:clamp(10px,2.8cqw,14px);background:#051529bd;border-radius:6px;padding:4px 7px;letter-spacing:.02em}
+ #story{width:90.8%;top:64%;font-size:min(4.05cqw,2.44cqh)}
+ #story h1{font-size:2.96em}
+ #story.dense h1{font-size:2.17em;margin:.12em 0 .2em}
+ #story.dense .row{padding:.26em 0}
+ .chess #story h1,.orbit #story h1,.honours #story h1{font-size:2.24em}
+ footer{bottom:1.6%;flex-direction:column;gap:.8cqh}
+ #chapters button{font-size:min(3.06cqw,2cqh);text-align:center}
+ #info{font-size:12px;padding:6px 11px}
+ .transport{width:33px}
+ #source{display:none}
+}
+@container (max-height:550px) and (orientation:portrait){
+ #visual{height:40%}
+ #cue{top:33%}
+ #story{top:59.8%;font-size:min(3.65cqw,2.64cqh)}
+ #story h1{font-size:2.54em}
+ #story .rows{margin-top:.4em}
+ #story .kicker{font-size:.8em}
+ #story.dense h1{font-size:1.9em}
+ #story p{line-height:1.3}
+ #chapters button{padding:10px 0 2px;font-size:clamp(9px,2.65cqw,12px)}
+ .transport{width:28px}
+}
+@container (max-width:720px) and (orientation:landscape){
+ #story{font-size:min(2cqw,2.85cqh);top:46%}
+ #chapters button{font-size:min(1.5cqw,2.7cqh)}
+ #info{padding:6px 7px;font-size:10px}
+ .transport{width:28px}#controls{gap:3px}
+ #source{display:none}#cue{bottom:16%;font-size:10px}
+ #original{padding:6px 8px;font-size:10px}
+ #story h1{font-size:2.7em}
+}
+@container (max-height:390px){
+ #story{top:45%}#story h1{font-size:2.4em}#source{display:none}
+ #chapters button{font-size:9px}
+ #cue{font-size:9px}
+ .transport{width:26px}
+}
