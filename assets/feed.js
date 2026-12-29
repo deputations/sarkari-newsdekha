@@ -313,7 +313,7 @@ function createLightStage(reader,frame,reduced){
   a:random()*turn,drift:random(),z:random(),delay:random()*.16
  }));
  let width=1,height=1,cx=0,cy=0,unit=1,ratio=1,portrait=false;
- let tickId=0,clock=0,previousTime=0,opening=-5000,burstAt=-5000,sign=1,style=0;
+ let tickId=0,clock=0,previousTime=0,burstAt=-5000,sign=1,style=0;
  let xGoal=0,yGoal=0,mx=0,my=0,posterWidth=0,posterHeight=0;
  let oldTone=blue,newTone=blue,ambient=blue;
  let disabled=reduced.matches;
@@ -519,16 +519,19 @@ function createLightStage(reader,frame,reduced){
    point(x,y,Math.max(1.02,s*.0041)*(low?1.4:1)*(1+pulse*.64+flight*.85+out*p.z),p.color,lum);
   }
  }
- let reveal=null;
+ // The light particles and the poster reveal share a single playback clock.
+ const introDuration=4140;
+ let reveal=null,awaitingVisibility=false;
  function cancelIntro(){
-  opening=-5;
+  awaitingVisibility=false;
   if(reveal){reveal.cancel();reveal=null}
  }
  function draw(now){
   tickId=0;
   if(!reader.open||document.hidden||disabled||reader.classList.contains('enlarged')||document.querySelector('#panel').open)return;
   if(!paint)prepare();
-  const age=(now-opening)/1210,phase=clamp((now-burstAt)/810);
+  const age=reveal?(reveal.currentTime??0)*1.84/introDuration:Infinity;
+  const phase=clamp((now-burstAt)/810);
   const intro=age>=0&&age<1.54;
   const frameMS=phase<1||intro?15.5:low?63:portrait?48:39;
   if(now-previousTime<frameMS){wake();return}
@@ -569,14 +572,16 @@ function createLightStage(reader,frame,reduced){
  }
  function intro(){
   if(disabled||reduced.matches||!frame.animate||!reader.open)return;
-  cancelIntro();opening=performance.now();burstAt=-5000;
+  cancelIntro();
+  if(document.hidden){awaitingVisibility=true;return}
+  burstAt=-5000;
   const poses=[
    {opacity:0,transform:'perspective(1400px) translateZ(-450px) rotateY(-18deg) scale(.46)',offset:0},
    {opacity:0,transform:'perspective(1400px) translateZ(-450px) rotateY(-18deg) scale(.46)',offset:.634},
    {opacity:1,transform:'perspective(1400px) translateZ(-27px) rotateY(3deg) scale(.94)',offset:.82},
    {opacity:1,transform:'perspective(1400px) translateZ(0) rotateY(0) scale(1)',offset:1}
   ];
-  reveal=frame.animate(poses,{duration:2226,easing:'linear'});
+  reveal=frame.animate(poses,{duration:introDuration,easing:'linear'});
   const a=reveal;
   a.finished.then(()=>{if(reveal===a)reveal=null},()=>{});
   wake();
@@ -584,11 +589,7 @@ function createLightStage(reader,frame,reduced){
  function open(topic,initial){
   cancelIntro();oldTone=newTone=ambient=tone[topic]||blue;burstAt=-5000;
   size();sync();
-  if(initial&&!location.hash&&!disabled&&!reduced.matches){
-   let seen=false;
-   try{seen=sessionStorage.getItem('snd-intro')==='1';sessionStorage.setItem('snd-intro','1')}catch{}
-   if(!seen)intro();
-  }
+  if(initial)intro();
  }
  function travel(dir,next,flavour){
   cancelIntro();if(disabled)return;
@@ -615,7 +616,17 @@ function createLightStage(reader,frame,reduced){
   sync();
  };
  reduced.addEventListener('change',e=>{if(e.matches){disabled=true;sync()}});
- document.addEventListener('visibilitychange',()=>{if(document.hidden)cancelIntro();else wake()});
+ document.addEventListener('visibilitychange',()=>{
+  if(document.hidden){
+   if(reveal){cancelIntro();awaitingVisibility=true}
+   return;
+  }
+  if(awaitingVisibility)intro();
+  wake();
+ });
+ window.addEventListener('pageshow',e=>{
+  if(e.persisted&&reader.open&&!reader.classList.contains('enlarged')&&!document.querySelector('#panel').open)intro();
+ });
  document.querySelector('#panel').addEventListener('close',wake);
  return {open,close,travel,wake,size,skip:cancelIntro,replay,enabled:()=>!disabled};
 }
@@ -954,7 +965,7 @@ function openHash(){
 }
 window.addEventListener('hashchange',openHash);
 const firstPost=get(location.hash.match(/^#post-([1-9][0-9]*)$/)?.[1])||posts[0];
-if(firstPost&&location.hash!=='#feed'){
+if(firstPost){
  history.scrollRestoration='manual';
  viewer.start(firstPost,true);
 }
