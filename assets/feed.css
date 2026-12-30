@@ -88,7 +88,11 @@ body:has(dialog[open]){overflow:hidden}
 @media(min-width:936px){
  :root{--card:clamp(407px,54svh,568px)}
  .layout{padding-top:20px}.toolbar{margin-bottom:12px}.cardhead{padding:10px 15px}
- /* Feed and search share the same centre line. Leave the grid and reader alone. */
+ /* Align the header with the active layout. Keep room for the poster grid. */
+ body:has(#feed.grid) :is(.layout,.bar){max-width:95%;gap:2vw}
+ #feed.grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+ #feed.grid .tile{display:flex;flex-wrap:wrap;align-content:start;align-items:baseline;min-width:0}
+ #feed.grid .tile :is(img,strong){flex:0 0 100%;min-width:0}
  body:has(#feed>.post) :is(.layout,.bar){
   max-width:95%;gap:2.4vw;
   grid-template-columns:max(var(--side),16vw) minmax(0,1fr) max(var(--right),22vw)
@@ -99,6 +103,9 @@ body:has(dialog[open]){overflow:hidden}
  #feed .skiCard:has(>.skiView:not(.recapping)){max-height:max(400px,calc(100svh - var(--head) - 140px))}
  #feed .skiCard:has(>.skiView:not(.recapping))>img{height:100%;object-fit:contain}
  #feed .skiCard:has(>.recapping){aspect-ratio:auto;padding-bottom:38px}
+}
+@media(min-width:1440px){
+ #feed.grid{grid-template-columns:repeat(4,minmax(0,1fr))}
 }
 
 /* Mobile reader. The scrolling surface excludes persistent navigation.
@@ -759,4 +766,18 @@ dialog.library[open]{display:flex;flex-direction:column;width:min(764px,96vw);he
  .libItem{--pad:14px;min-height:clamp(178px,51vw,218px);padding-top:78px}
  .libItem strong{font-size:18px}
  .libItem .coverText small{font-size:12px}
+}
+/* Browse has the entire window available, including the space over the sidebars. */
+@media(min-width:936px){
+ dialog.library[open]{width:95vw;height:94dvh}
+ .library .libList:not(.coverGrid){width:min(100%,820px);margin-inline:auto}
+ .coverGrid{grid-template-columns:repeat(3,minmax(0,1fr))}
+ .libControls{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .libFind{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+ .libFind select{max-width:100%}
+ .libItem{min-height:clamp(192px,24dvh,260px)}
+ .libItem .coverText small{flex-wrap:wrap;row-gap:4px}
+}
+@media(min-width:1360px){
+ .coverGrid{grid-template-columns:repeat(4,minmax(0,1fr))}
 }
