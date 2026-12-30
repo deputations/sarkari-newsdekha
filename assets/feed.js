@@ -936,8 +936,13 @@ function posterChapter(s,post){
  }
  function leave(){
   if(!active)return;
+  // On a wide feed, the bottom of a poster can be a full screen below
+  // the start of its film. Follow an explicit replay or chapter selection.
+  const follow=!s.dead&&!s.full&&matchMedia('(min-width:936px)').matches&&
+   (root.activeElement||footer.matches(':hover'))&&host.getBoundingClientRect().top<$('header').getBoundingClientRect().bottom;
   active=false;complete=false;held=false;
   host.classList.remove('recapping');delete host.dataset.layout;
+  if(follow)host.closest('article')?.scrollIntoView({block:'start',behavior:'instant'});
   if(s.full)$('#reader').classList.remove('recapMode');
   tab.setAttribute('aria-current','false');
   tab.style.setProperty('--played','0');tab.style.setProperty('--progress','0');

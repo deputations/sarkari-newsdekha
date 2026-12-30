@@ -85,7 +85,21 @@ body:has(dialog[open]){overflow:hidden}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
 
 .parent{font-weight:700;color:var(--ink)}.foot p{margin-top:7px}
-@media(min-width:936px){:root{--card:clamp(407px,54svh,568px)}.layout{padding-top:20px}.toolbar{margin-bottom:12px}.cardhead{padding:10px 15px}}
+@media(min-width:936px){
+ :root{--card:clamp(407px,54svh,568px)}
+ .layout{padding-top:20px}.toolbar{margin-bottom:12px}.cardhead{padding:10px 15px}
+ /* Feed and search share the same centre line. Leave the grid and reader alone. */
+ body:has(#feed>.post) :is(.layout,.bar){
+  max-width:95%;gap:2.4vw;
+  grid-template-columns:max(var(--side),16vw) minmax(0,1fr) max(var(--right),22vw)
+ }
+ .layout:has(#feed>.post) .side-story{min-height:max(152px,10.8vw)}
+ /* Let the player recompose for landscape, reserving the site and post headers.
+    Printed summaries keep their full aspect ratio and their own control strip. */
+ #feed .skiCard:has(>.skiView:not(.recapping)){max-height:max(400px,calc(100svh - var(--head) - 140px))}
+ #feed .skiCard:has(>.skiView:not(.recapping))>img{height:100%;object-fit:contain}
+ #feed .skiCard:has(>.recapping){aspect-ratio:auto;padding-bottom:38px}
+}
 
 /* Mobile reader. The scrolling surface excludes persistent navigation.
    Percentage-height posts follow the actual space left by the browser bars. */
