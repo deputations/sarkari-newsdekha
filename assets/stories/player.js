@@ -108,35 +108,34 @@ export function mount(host,actions){
    btn.style.setProperty('--played',Math.min(1,Math.max(0,(age-at)/(end-at))))
   })
  }
- let ended=false;
- function go(i){ended=false;age=starts[i];index=-1;last=0;draw()}
+ const summary=actions.posterChapter();
+ function go(i){
+  if(summary.active){summary.leave();wants=true;run()}
+  age=starts[i];index=-1;last=0;draw()
+ }
  function frame(now){
   if(disposed||!wants||!visible||document.hidden)return;
   if(!last||now-last>32){
-   if(last)age+=Math.min(.35,(now-last)/1000)*speed;
-   if(age>=length){
-    const result=actions.finish();
-    if(result==='repeat'){age=0;index=-1}
-    else{
-     age=length-.001;last=now;draw();
-     if(result==='wait'){rid=requestAnimationFrame(frame);return}
-     ended=true;wants=false;run();return;
-    }
-   }
-   last=now;draw()
+   const elapsed=last?Math.min(.35,(now-last)/1000):0;
+   last=now;
+   if(!summary.active)age+=elapsed*speed;
+   if(summary.active||age>=length){
+    if(!summary.step(elapsed)){wants=false;run();return}
+   }else draw()
   }
   rid=requestAnimationFrame(frame)
  }
  function run(){
   cancelAnimationFrame(rid);last=0;
   const on=visible&&wants&&!document.hidden&&!disposed;
+  summary.status(wants);
   const btn=$('#play');btn.title=wants?'Pause':'Play';btn.setAttribute('aria-label',btn.title);btn.innerHTML=wants?pause:play;
   root.getAnimations?.().forEach(a=>{if(a.playState!=='finished')on?a.play():a.pause()});
   if(on)rid=requestAnimationFrame(frame)
  }
  buttons.forEach((btn,j)=>btn.onclick=()=>go(tabs[j].i));
  $('#restart').onclick=()=>{wants=true;go(0);run()};
- $('#play').onclick=()=>{wants=!wants;if(ended&&wants)go(0);run()};
+ $('#play').onclick=()=>{if(summary.replay){go(0);return}wants=!wants;if(!wants)summary.hold();run()};
  $('#info').onclick=()=>actions.details(notes(post,beats,mode));
 
  const observer=new ResizeObserver(layout);observer.observe(host);
@@ -146,11 +145,10 @@ export function mount(host,actions){
   visible(v){
    if(visible!==v){
     visible=v;
-    if(v&&ended){wants=true;go(0)}
     run();
    }
   },
-  motion(v){wants=v;if(v&&ended)go(0);run()},
+  motion(v){wants=v;run()},
   dispose(){disposed=true;cancelAnimationFrame(rid);observer.disconnect();preload=null;actual=null}
  }
 }

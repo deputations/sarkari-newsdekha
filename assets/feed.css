@@ -624,18 +624,8 @@ dialog.library[open]{display:flex;flex-direction:column;width:min(610px,96vw);he
  #reader.skiMode .readerActions{right:6px}
 }
 
-/* The last frame is the actual poster. Keep its reading controls outside the artwork. */
-.skiView.loaded.recapping{visibility:hidden;pointer-events:none}
-.skiCard:has(.recapping)>img{visibility:visible;position:absolute;inset:0;width:100%;height:calc(100% - 44px);object-fit:contain}
-.recapBar{position:absolute;bottom:0;left:50%;transform:translateX(-50%);display:flex;align-items:center;justify-content:center;gap:4px;white-space:nowrap;color:white;background:#102135;border-radius:24px;padding:3px;z-index:3;cursor:default;font:700 13px DM,Arial,sans-serif;font-variant-numeric:tabular-nums}
-.recapBar span{padding:0 8px 0 12px;color:#ffce9d}
-.recapBar button,#reader .recapBar button{background:#ffffff12;min-height:36px;padding:0 13px;border-radius:22px}
-.recapBar button:hover,#reader .recapBar button:hover{background:#ffffff26}
-.recapBar button[hidden],#reader .recapBar button[hidden]{display:none}
-#reader.recapMode #stage{bottom:calc(var(--bottom) + var(--floor,var(--paper-edge)) + 46px)}
-#stage>.recapBar{top:calc(100% + 4px);bottom:auto}
-#reader.recapMode #readerHelp,#reader.enlarged .recapBar,#reader.recapMode .filaments,#reader.recapMode .dust{display:none}
-@media(max-width:360px),(max-height:450px) and (orientation:landscape){
- .recapBar{font-size:12px}
- .recapBar button,#reader .recapBar button{padding:0 9px}
-}
+/* The summary stays in the player until the reader zooms in. */
+#reader.skiMode.recapMode.enlarged #print{visibility:visible}
+#reader.recapMode.enlarged .skiView{visibility:hidden;pointer-events:none}
+#reader.skiMode.recapMode.enlarged .readerZoom{display:flex;z-index:4}
+#reader #introSkip{position:absolute;bottom:8%;left:50%;transform:translateX(-50%);z-index:6;font-size:14px;font-weight:700;background:#0b1f34dd;border:1px solid #ffffff65;padding:0 17px}

@@ -3,7 +3,7 @@ const style=":host{color-scheme:dark;--orange:#ff782f;--gold:#ffb15d;--ice:#9bea
 const markup="<div id=\"app\">\n<canvas id=\"world\" aria-hidden=\"true\"></canvas><canvas id=\"flat\" aria-hidden=\"true\" hidden></canvas><canvas id=\"snow\" aria-hidden=\"true\"></canvas><div id=\"flash\"></div>\n<header><img src=\"assets/auli-header.png\" alt=\"Sarkari News Dekha\"></header>\n<section id=\"story\" aria-label=\"Tour highlights\"></section><div id=\"lap\"><i></i><span></span></div>\n<footer><div id=\"chapters\" aria-label=\"Story chapters\"></div><div id=\"control\"><button id=\"info\"><svg viewBox=\"0 0 24 24\"><circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M12 16v-5m0-3h.01\"/></svg>All details</button><button class=\"transport\" id=\"play\" title=\"Pause\" aria-label=\"Pause\"></button><button class=\"transport\" id=\"restart\" title=\"Replay from start\" aria-label=\"Replay from start\"><svg viewBox=\"0 0 24 24\"><path d=\"M3 11a9 9 0 1 1 2 7M3 4v7h7\"/></svg></button></div></footer>\n</div>\n";
 const checklist="\n<p><b>9–14 February · 6 days, 5 nights</b><br>National Snow Skiing Cum Trekking Program, Auli, Uttarakhand. For Central Government civil employees only. Up to 30 participants, first come, first served.</p>\n<p><b>Book with YHAI National</b><br>Confirm the 9 February batch before paying. Register at <a href=\"https://www.yhaindia.org/all-programs\" target=\"_blank\" rel=\"noopener\">yhaindia.org</a> or submit the form and demand draft at the YHAI National Office, Chanakyapuri, New Delhi. Programme officer Mr Gulzar · <a href=\"tel:+919419207024\">9419207024</a>. Office · <a href=\"tel:+918929291317\">8929291317</a>.</p>\n<p>Report to Hotel Rocks and Pine, Auli, on 9 February. Bring your admit card, medical certificate and office ID. Nearest transport hubs listed are Haridwar, Rishikesh and Dehradun Airport.</p>\n<p><b>Daily programme</b></p><ol id=\"days\"></ol>\n<p><b>Pay ₹15,500 upfront per person</b><br>Eligible fee reimbursement and remaining fee</p><div id=\"table\"></div>\n<p>Travel under LTC entitlement rules is capped at ₹4,000 for the round trip. Necessary equipment hired from a government agency is reimbursable at actual cost up to ₹2,000 with valid proof. These are eligible expenses, not automatic payments. All reimbursements together are capped at ₹20,000 per person per camp.</p>\n<p><b>Claim within 15 days of completion</b><br>Submit original fee receipts, travel tickets, office ID, the organiser’s completion certificate, Special Casual Leave order and bank details (bank, branch, account number and IFSC) to CCSCSB. Special Casual Leave is available to eligible participants under DoPT rules.</p>\n<small>DoPT / CCSCSB circular 125/1/2023-24-CCSCSB, 16 October 2026, Programme 7, pp. 6–9. Participation is voluntary. Check the current notice and availability before booking. The ski run is an original illustration, not a route map.</small>";
 export function mount(host,actions){
- const speed=actions.speed||1;let ended=false;
+ const speed=actions.speed||1;
  const root=host.attachShadow({mode:'open'});
  root.innerHTML='<style>'+style+'</style>'+markup;
  const $=s=>root.querySelector(s),{sin,cos,PI,abs,min,max,pow}=Math;
@@ -261,7 +261,8 @@ let age=0,playing=false,last=0,stamp='',phase=0,needsPaint=true,runBefore=false;
 const segments=$('#chapters');
 segments.innerHTML=sections.map((s,i)=>'<button aria-label="Jump to '+s+'"><i></i><span>0'+(i+1)+'</span>'+s+'</button>').join('');
 const controls=[...segments.children];
-function go(n){ended=false;age=timings[n]+(n===2&&!playing?5:0);stamp='';last=0;needsPaint=true;update()}
+const summary=actions.posterChapter();
+function go(n){if(summary.active){summary.leave();wantsPlay=true;run()}age=timings[n]+(n===2&&!playing?5:0);stamp='';last=0;needsPaint=true;update()}
 controls.forEach((el,i)=>el.onclick=()=>go(i));
 const title=(c,name)=>'<div class="kicker">'+c+'</div><h2>'+name+'</h2>';
 function chapter(n,day){
@@ -312,32 +313,28 @@ let wantsPlay=actions.autoplay,visible=false,rid=0,dead=false,previous=0;
 function run(){
  if(dead)return;
  const on=wantsPlay&&visible&&!document.hidden;
+ summary.status(wantsPlay);
  if(playing!==on)setPlay(on);
  cancelAnimationFrame(rid);
  if(on)rid=requestAnimationFrame(frame);
 }
-$('#play').onclick=()=>{wantsPlay=!wantsPlay;if(ended&&wantsPlay)go(0);run()};
+$('#play').onclick=()=>{if(summary.replay){go(0);return}wantsPlay=!wantsPlay;if(!wantsPlay)summary.hold();run()};
 $('#restart').onclick=()=>{wantsPlay=true;run();go(0)};
 function frame(now){
  if(dead||!playing)return;
  if(needsPaint||now-previous>26){
-  if(last)age+=min(.35,(now-last)/1000)*speed;
-  if(age>=timings.at(-1)){
-   const result=actions.finish();
-   if(result==='repeat'){age=0;stamp=''}
-   else{
-    age=timings.at(-1)-.001;last=now;previous=now;update();paint(age);
-    if(result==='wait'){rid=requestAnimationFrame(frame);return}
-    ended=true;wantsPlay=false;run();return;
-   }
-  }
-  last=now;previous=now;update();paint(age);needsPaint=false
+  const elapsed=last?min(.35,(now-last)/1000):0;
+  last=now;previous=now;needsPaint=false;
+  if(!summary.active)age+=elapsed*speed;
+  if(summary.active||age>=timings.at(-1)){
+   if(!summary.step(elapsed)){wantsPlay=false;run();return}
+  }else{update();paint(age)}
  }
  rid=requestAnimationFrame(frame);
 }
 function refit(){
  if(dead||!host.clientWidth||!host.clientHeight)return;
- resize();update();paint(age);needsPaint=false;
+ resize();if(!summary.active){update();paint(age)}needsPaint=false;
 }
 const observer=new ResizeObserver(refit);
 observer.observe(host);
@@ -345,8 +342,8 @@ document.addEventListener('visibilitychange',run);
 setPlay(false);refit();
 document.fonts.ready.then(refit);
 return {
- visible(value){if(visible!==value){visible=value;if(value&&ended){wantsPlay=true;go(0)}run()}},
- motion(value){wantsPlay=value;if(value&&ended)go(0);run()},
+ visible(value){if(visible!==value){visible=value;run()}},
+ motion(value){wantsPlay=value;run()},
  dispose(){
   dead=true;cancelAnimationFrame(rid);observer.disconnect();
   document.removeEventListener('visibilitychange',run);
