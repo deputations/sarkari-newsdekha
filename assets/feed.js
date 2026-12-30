@@ -526,9 +526,15 @@ function stories(exclude){
  const list=feedOrder.filter(p=>p.id!==exclude).slice(0,3);
  $('#stories').innerHTML=list.map(p=>`<button class="side-story" data-jump="${key(p)}" style="${tint(p)}"><span class="thumb thumb-${p.id}"><img src="${image(p)}" alt=""></span><span><strong>${esc(p.title)}</strong><span class="tiny">${esc(p.topic)}</span></span></button>`).join('');
 }
-function imageTag(p,i){return `<img draggable="false" src="${displayImage(p)}" width="1600" height="2000" alt="${esc(p.title)}" loading="${i<2?'eager':'lazy'}" fetchpriority="${i===0?'high':'auto'}" decoding="async">`}
+function imageTag(p,i){return `<img draggable="false" src="${displayImage(p)}" width="1600" height="2000" alt="${esc(p.imageAlt||p.title)}" loading="${i<2?'eager':'lazy'}" fetchpriority="${i===0?'high':'auto'}" decoding="async">`}
 // Opt in only when a corresponding animated edition has been authored.
 const animatedIds=new Set(['emergency','portal','ehrms','chess','women','training','transfers','deputy','director','auli','uttarkashi-harsil','sikkim-gangtok']);
+// Custom canvas films. Each one is fetched only when its own post is opened.
+const films={
+ transfers:()=>import('./stories/transfers-film.js?v=3').then(m=>m.drawTransfers),
+ emergency:()=>import('./stories/emergency-film.js?v=1').then(m=>m.drawEmergency)
+};
+const isFilm=p=>!!p&&Object.hasOwn(films,p.id);
 const hasStory=p=>online&&animatedIds.has(p?.id);
 const controlEvent=e=>e.composedPath().some(el=>el?.matches?.('button,a,input,select'));
 const feedPlayers=new Set();
@@ -560,7 +566,7 @@ window.addEventListener('storage',e=>{
  if(e.key===speedKey||e.key===null)setSpeed(e.newValue===null?1.25:Number(e.newValue),false);
 });
 const motionPreference=matchMedia('(prefers-reduced-motion: reduce)');
-const showExplainer=p=>hasStory(p)&&(!motionPreference.matches||p.id==='transfers');
+const showExplainer=p=>hasStory(p)&&(!motionPreference.matches||isFilm(p));
 // A reader's default is independent of skip, speed and Auto-next.
 const readingKey='snd-summaries-only';
 let summariesOnly=false;
@@ -760,7 +766,7 @@ function posterChapter(s,post){
  const hint=document.createElement('div');
  hint.id='hint';hint.innerHTML='<b>Summary</b><span></span><button type="button"></button>';
  const photo=scene.querySelector('img'),counter=hint.querySelector('span'),zoom=hint.querySelector('button');
- photo.alt=post.title+' · Complete poster';
+ photo.alt=post.imageAlt||post.title+' · Complete poster';
  photo.onerror=()=>{photo.onerror=null;photo.src=displayImage(post)};
  photo.src=s.full?image(post):displayImage(post);
  footer.prepend(picker,hint);
@@ -969,15 +975,14 @@ function mountStory(holder,post,full,showRecap=false){
   if(s.dead||s.loading||s.player)return;
   s.loading=true;
   try{
-   const [module,film]=await Promise.all([
-    post.id==='auli'?import('./auli-story.js?v=6'):import('./stories/player.js?v=9'),
-    post.id==='transfers'?import('./stories/transfers-film.js?v=3'):null
+   const [module,drawFilm]=await Promise.all([
+    post.id==='auli'?import('./auli-story.js?v=6'):import('./stories/player.js?v=10'),
+    isFilm(post)?films[post.id]():null
    ]);
-   const drawTransfers=film?.drawTransfers;
    if(s.dead||!showExplainer(post)||!holder.isConnected||(!full&&!s.visible))return;
    holder.append(el);
    s.player=module.mount(el,{
-    post,drawTransfers,
+    post,drawFilm,
     autoplay:!summariesOnly&&!$('#reader').classList.contains('effects-off'),
     get speed(){return storySpeed},
     posterChapter:()=>s.chapter=posterChapter(s,post),
@@ -1682,7 +1687,7 @@ const viewer=(()=>{
   $('.swipehint').textContent='← Not interested   ·   ↕ Posters   ·   Like →';
   button('#rSave',saved?'Remove from Saved':'Save',saved);
   button('#rLike',liked?'Remove from Liked':'Like',liked);
-  preload=story.id==='transfers'?[]:[list[index-1],list[index+1]].filter(Boolean).map(p=>{
+  preload=isFilm(story)?[]:[list[index-1],list[index+1]].filter(Boolean).map(p=>{
    const img=new Image();img.decoding='async';img.fetchPriority='low';img.src=displayImage(p);return img;
   });
  }
@@ -1729,8 +1734,8 @@ const viewer=(()=>{
   }
  }
  function makePhoto(story){
-  const img=new Image();img.alt=story.title;img.draggable=false;img.decoding='async';img.fetchPriority='high';
-  img.src=story.id==='transfers'?image(story):displayImage(story);return img;
+  const img=new Image();img.alt=story.imageAlt||story.title;img.draggable=false;img.decoding='async';img.fetchPriority='high';
+  img.src=isFilm(story)?image(story):displayImage(story);return img;
  }
  async function loadPhoto(story){
   const img=makePhoto(story);
@@ -1971,9 +1976,9 @@ function followAddress(){
 window.addEventListener('popstate',followAddress);
 window.addEventListener('hashchange',()=>{if(location.hash.startsWith('#post-'))followAddress()});
 const direct=requestedPoster();
-// The direct transfer link opens in the reader. Its feed is built on exit,
+// A direct film link opens in the reader. Its feed is built on exit,
 // so no offscreen posters compete with the opening or the full-size recap.
-if(direct?.id!=='transfers')render();
+if(!isFilm(direct))render();
 const startingList=direct?posts:feedOrder;
 const firstPost=direct||startingList[0];
 if(firstPost){

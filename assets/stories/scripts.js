@@ -58,11 +58,12 @@ export function story(id){
  case 'uttarkashi-harsil':return tour(false);
  case 'sikkim-gangtok':return tour(true);
  case 'emergency':return issue('CGHS emergency care','#052c36','#71f1ce','pulse',[
- shot('Care','CGHS  /  22 December 2026','Emergency|care comes first','CGHS-empanelled hospitals must provide genuine emergency care without waiting for a Head of Office letter.','ambulance','TREAT FIRST'),
- shot('Coverage','Special credit procedure','Who qualifies?','Eligible serving Central Government employees outside the Ministry of Health with blue-stripe CGHS cards, and their dependants.','doctor','BLUE STRIPE',[],10),
- shot('Tests','At the hospital','No paperwork|delay','Emergency investigations and procedures do not require prior authorisation. In eligible credit cases, treatment starts without advance payment.','clinic','NO ADVANCE',[],10),
- shot('Letter','After care begins','The office|letter','The hospital requests the letter early and allows time for it. It confirms eligibility, billing, paying authority and payment timing.','sign','HEAD OF OFFICE',[],9),
- shot('Billing','Ministry of Health & Family Welfare','Direct billing','The hospital sends eligible credit bills to the Ministry or Department. This clarification does not extend credit to everyone eligible for reimbursement.','file','CGHS',[],10)
+  shot('Treat','','Treat first','In a genuine emergency, a CGHS-empanelled hospital must not delay or deny treatment while waiting for a Head of Office letter.','','',[],4.9),
+  shot('No delay','','No advance, no prior approval','No eligible beneficiary may be denied admission or asked for an advance contrary to existing instructions. Tests and procedures needed in the emergency do not require prior authorisation.','','',[],5.5),
+  shot('Who?','','Who gets this credit procedure','Serving Central Government employees with a Blue Stripe CGHS card in Ministries other than Health, and their dependants.','','',[],5.8),
+  shot('Letter','','The Head of Office letter','The hospital obtains the letter as early as possible and allows reasonable time for it. It confirms eligibility and reimbursement, where to send the bills, who pays and when.','','',[],6.25),
+  shot('Bill','','The bill goes direct','After treatment, the hospital sends the bill for an eligible credit case directly to the Ministry or Department.','','',[],2.95),
+  shot('Limits','','What does not change','This does not extend credit to everyone. Pay-and-reimbursement and non-emergency rules continue. Hospitals that do not comply may face action under the CGHS agreement, including penalties where applicable.','','',[],7.6)
  ]);
  case 'portal':return issue('One Pensioner, One Portal','#272047','#ffcc78','orbit',[
  shot('Plan','DoPPW  /  25 December 2026','One pensioner,|one portal','A five-year plan aims to bring Central Government pension services together under one sign-in.','reader','ROADMAP'),

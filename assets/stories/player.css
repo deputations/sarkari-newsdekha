@@ -90,8 +90,8 @@ footer{bottom:3%;gap:1.5cqw}
  .transport{width:26px}
 }
 
-.network #visual,.network #illustration{inset:0;width:100%;height:100%;aspect-ratio:auto;pointer-events:none}
-.network #visual:after,.network #cue,.network #source,:host(.recapping) .network #visual{display:none}
-.network #visual{contain:strict;isolation:isolate;transform:translateZ(0)}
-.network #chapters i:after{will-change:transform}
-.network #story{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden}
+.film #visual,.film #illustration{inset:0;width:100%;height:100%;aspect-ratio:auto;pointer-events:none}
+.film #visual:after,.film #cue,.film #source,:host(.recapping) .film #visual{display:none}
+.film #visual{contain:strict;isolation:isolate;transform:translateZ(0)}
+.film #chapters i:after{will-change:transform}
+.film #story{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden}

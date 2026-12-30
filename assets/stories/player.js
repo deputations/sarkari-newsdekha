@@ -1,9 +1,9 @@
-import {story} from './scripts.js?v=4';
+import {story} from './scripts.js?v=5';
 import {illustrate} from './graphics.js?v=1';
 import credits from './credits.js?v=1';
 
 const asset=name=>new URL(name,import.meta.url).href;
-const style=await fetch(asset('player.css?v=2')).then(r=>{
+const style=await fetch(asset('player.css?v=3')).then(r=>{
  if(!r.ok)throw Error('Missing story style');
  return r.text();
 });
@@ -21,11 +21,20 @@ function rowsHTML(beat,mode){
   return '<div class="row'+(person?' person':'')+'"><b>'+esc(row[0])+'</b><span>'+esc(row[1])+'</span>'+(row[2]?'<strong>'+esc(row[2])+'</strong>':'')+'</div>'
  }).join('')
 }
-function notes(post,beats,mode,film){
- if(mode==='network'){
+const beatNotes=beats=>beats.map(b=>'<h4>'+esc(b.title)+'</h4><p>'+esc(b.body)+'</p>').join('');
+// Custom films by post. end: last drawn second. stills: one picture per chapter for reduced motion.
+const films={
+ transfers:{end:30.3,stills:[2.95,8.5,14.1,23.5,27.77,30.3],notes(post,beats,film){
   const units=film.groups.map((group,i)=>'<h4>Group '+('ABCD'[i])+' · '+group.length+'</h4><p>'+group.map(esc).join(' · ')+'</p>').join('');
-  return '<p>DoPT · 23 December 2026 · OM 6/6/2026-CS-I(S)</p>'+beats.map(b=>'<h4>'+esc(b.title)+'</h4><p>'+esc(b.body)+'</p>').join('')+'<p><a href="https://e-hrms.gov.in/home" target="_blank" rel="noopener">e-HRMS 2.0</a></p><details><summary>All 53 cadre units in the annexure</summary>'+units+'</details>';
- }
+  return '<p>DoPT · 23 December 2026 · OM 6/6/2026-CS-I(S)</p>'+beatNotes(beats)+'<p><a href="https://e-hrms.gov.in/home" target="_blank" rel="noopener">e-HRMS 2.0</a></p><details><summary>All 53 cadre units in the annexure</summary>'+units+'</details>';
+ }},
+ emergency:{end:33,stills:[3.6,8.8,13.9,19.8,23.6,31],notes(post,beats){
+  return '<p>Ministry of Health and Family Welfare, EHS Section · Office Memorandum F. No. Z.16025/298/2026/CGHS-III/EHS · 22 December 2026</p>'+beatNotes(beats)+
+  '<p><a target="_blank" rel="noopener noreferrer" href="'+esc(post.source)+'">Official notice</a></p><p><a href="cards/'+post.image+'" target="_blank" rel="noopener">Open original infographic</a></p>'
+ }}
+};
+function notes(post,beats,mode,film){
+ if(film)return films[post.id].notes(post,beats,film);
  const links=[...new Set(beats.map(s=>s.pic))].map(k=>{
   const [url,credit]=credits[k];
   return '<a target="_blank" rel="noopener noreferrer" href="'+esc(url)+'">'+esc(labels[k])+'</a> · '+esc(credit)
@@ -41,13 +50,14 @@ function notes(post,beats,mode,film){
  (mode==='bus'?'<br><a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">Nachiketa Tal image licence · CC BY-SA 4.0</a>':'')+'</small>'
 }
 export function mount(host,actions){
- const drawTransfers=actions.drawTransfers;
+ const drawFilm=actions.drawFilm;
  const post=actions.post,{beats,mode,ink,accent}=story(post.id),root=host.attachShadow({mode:'open'});
  const $=s=>root.querySelector(s);
  const starts=[],tabs=[];let length=0;
  beats.forEach((b,i)=>{starts.push(length);if(b.nav)tabs.push({i,title:b.nav,at:length});length+=b.seconds});
  const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
- root.innerHTML=`<style>${style}</style><section id="edition" class="${mode}" style="--ink:${ink};--accent:${accent}">
+ const film=drawFilm?films[post.id]:null;
+ root.innerHTML=`<style>${style}</style><section id="edition" class="${mode}${film?' film':''}" style="--ink:${ink};--accent:${accent}">
  <div id="visual"><canvas id="illustration" width="880" height="332" aria-hidden="true"></canvas></div>
  <header><img src="assets/auli-header.png" alt="Sarkari News Dekha"></header>
  <div id="story" aria-label="${esc(post.title)}"></div>
@@ -55,7 +65,7 @@ export function mount(host,actions){
  <footer><div id="chapters" aria-label="Story chapters">${tabs.map(s=>'<button aria-label="Jump to '+esc(s.title)+'"><i></i>'+esc(s.title)+'</button>').join('')}</div>
  <div id="controls"><button id="info">All details</button><button id="play" class="transport"></button><button class="transport" id="restart" title="Replay" aria-label="Replay">${replay}</button></div></footer></section>`;
  const photo=$('#visual'),plot=$('#illustration'),content=$('#story'),buttons=[...$('#chapters').children];
- let age=0,index=-1,visible=false,wants=actions.autoplay&&!(mode==='network'&&reduced),last=0,rid=0,disposed=false,photoToken=0,preload,actual=null;
+ let age=0,index=-1,visible=false,wants=actions.autoplay&&!(film&&reduced),last=0,rid=0,disposed=false,photoToken=0,preload,actual=null;
  const fx=(el,frames,settings)=>{if(wants&&visible&&!reduced&&el.animate)return el.animate(frames,{...settings,duration:settings.duration/actions.speed,delay:(settings.delay||0)/actions.speed})};
  function displayPicture(b,i){
   const serial=++photoToken,img=preload?.dataset.pic===b.pic?preload:new Image();
@@ -75,7 +85,6 @@ export function mount(host,actions){
   if(!img.src)img.src=asset(b.pic+'.webp');
   if(img.complete&&img.naturalWidth){img.onload=null;show()}
  }
- const film=mode==='network'&&post.id==='transfers'&&!!drawTransfers;
  let area,quality=Math.min(2,window.devicePixelRatio||1);
  // Only the raster size changes. The story clock, chapter and camera keep running.
  // A single slow frame or a pause must not trigger a density change.
@@ -132,8 +141,8 @@ export function mount(host,actions){
    if(index!==i){index=i;content.removeAttribute('aria-label');content.setAttribute('role','status');content.setAttribute('aria-live','polite');content.textContent=beats[i].title+'. '+beats[i].body}
    if(!area)measure();
    if(area.w&&area.h&&area.bottom>area.top){
-    const time=reduced?[2.95,8.5,14.1,23.5,27.77,30.3][i]:Math.min(age,30.3);
-    if(area.painted!==time){drawTransfers(plot,time,area);area.painted=time}
+    const time=reduced?film.stills[i]:Math.min(age,film.end);
+    if(area.painted!==time){drawFilm(plot,time,area);area.painted=time}
    }
   }else{
   if(index!==i)enter(i);
@@ -183,7 +192,7 @@ export function mount(host,actions){
  buttons.forEach((btn,j)=>btn.onclick=()=>go(tabs[j].i));
  $('#restart').onclick=()=>{wants=!film||!reduced;go(0);run()};
  $('#play').onclick=()=>{if(film&&reduced){if(summary.active)go(0);else if(index<beats.length-1)go(index+1);else summary.jump();return}if(summary.replay){go(0);return}wants=!wants;if(!wants)summary.hold();run()};
- $('#info').onclick=()=>actions.details(notes(post,beats,mode,drawTransfers));
+ $('#info').onclick=()=>actions.details(notes(post,beats,mode,drawFilm));
 
  const observer=new ResizeObserver(layout);observer.observe(host);
  if(film){observer.observe($('footer'));observer.observe($('header'))}
