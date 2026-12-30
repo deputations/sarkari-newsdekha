@@ -1,9 +1,9 @@
-import {story} from './scripts.js?v=2';
+import {story} from './scripts.js?v=4';
 import {illustrate} from './graphics.js?v=1';
 import credits from './credits.js?v=1';
 
 const asset=name=>new URL(name,import.meta.url).href;
-const style=await fetch(asset('player.css?v=1')).then(r=>{
+const style=await fetch(asset('player.css?v=2')).then(r=>{
  if(!r.ok)throw Error('Missing story style');
  return r.text();
 });
@@ -21,7 +21,11 @@ function rowsHTML(beat,mode){
   return '<div class="row'+(person?' person':'')+'"><b>'+esc(row[0])+'</b><span>'+esc(row[1])+'</span>'+(row[2]?'<strong>'+esc(row[2])+'</strong>':'')+'</div>'
  }).join('')
 }
-function notes(post,beats,mode){
+function notes(post,beats,mode,film){
+ if(mode==='network'){
+  const units=film.groups.map((group,i)=>'<h4>Group '+('ABCD'[i])+' · '+group.length+'</h4><p>'+group.map(esc).join(' · ')+'</p>').join('');
+  return '<p>DoPT · 23 December 2026 · OM 6/6/2026-CS-I(S)</p>'+beats.map(b=>'<h4>'+esc(b.title)+'</h4><p>'+esc(b.body)+'</p>').join('')+'<p><a href="https://e-hrms.gov.in/home" target="_blank" rel="noopener">e-HRMS 2.0</a></p><details><summary>All 53 cadre units in the annexure</summary>'+units+'</details>';
+ }
  const links=[...new Set(beats.map(s=>s.pic))].map(k=>{
   const [url,credit]=credits[k];
   return '<a target="_blank" rel="noopener noreferrer" href="'+esc(url)+'">'+esc(labels[k])+'</a> · '+esc(credit)
@@ -37,6 +41,7 @@ function notes(post,beats,mode){
  (mode==='bus'?'<br><a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">Nachiketa Tal image licence · CC BY-SA 4.0</a>':'')+'</small>'
 }
 export function mount(host,actions){
+ const drawTransfers=actions.drawTransfers;
  const post=actions.post,{beats,mode,ink,accent}=story(post.id),root=host.attachShadow({mode:'open'});
  const $=s=>root.querySelector(s);
  const starts=[],tabs=[];let length=0;
@@ -50,7 +55,7 @@ export function mount(host,actions){
  <footer><div id="chapters" aria-label="Story chapters">${tabs.map(s=>'<button aria-label="Jump to '+esc(s.title)+'"><i></i>'+esc(s.title)+'</button>').join('')}</div>
  <div id="controls"><button id="info">All details</button><button id="play" class="transport"></button><button class="transport" id="restart" title="Replay" aria-label="Replay">${replay}</button></div></footer></section>`;
  const photo=$('#visual'),plot=$('#illustration'),content=$('#story'),buttons=[...$('#chapters').children];
- let age=0,index=-1,visible=false,wants=actions.autoplay,last=0,rid=0,disposed=false,photoToken=0,preload,actual=null;
+ let age=0,index=-1,visible=false,wants=actions.autoplay&&!(mode==='network'&&reduced),last=0,rid=0,disposed=false,photoToken=0,preload,actual=null;
  const fx=(el,frames,settings)=>{if(wants&&visible&&!reduced&&el.animate)return el.animate(frames,{...settings,duration:settings.duration/actions.speed,delay:(settings.delay||0)/actions.speed})};
  function displayPicture(b,i){
   const serial=++photoToken,img=preload?.dataset.pic===b.pic?preload:new Image();
@@ -70,7 +75,33 @@ export function mount(host,actions){
   if(!img.src)img.src=asset(b.pic+'.webp');
   if(img.complete&&img.naturalWidth){img.onload=null;show()}
  }
+ const film=mode==='network'&&post.id==='transfers'&&!!drawTransfers;
+ let area,quality=Math.min(2,window.devicePixelRatio||1);
+ // Only the raster size changes. The story clock, chapter and camera keep running.
+ // A single slow frame or a pause must not trigger a density change.
+ let windowMs=0,frameCount=0,late=0;
+ function resetSample(){windowMs=frameCount=late=0}
+ function sampleCost(ms){
+  if(quality<=1||reduced||summary.active||age>=length-3||!ms)return;
+  if(!frameCount&&ms<=30)return;
+  windowMs+=ms;frameCount++;if(ms>30)late++;
+  if(windowMs<500||frameCount<3)return;
+  if(late*3>=frameCount*2&&windowMs/frameCount>33){
+   quality=quality>1.5?1.5:1;
+   measure()
+  }
+  resetSample()
+ }
+ function measure(){
+  const r=host.getBoundingClientRect(),header=$('header').getBoundingClientRect(),footer=$('footer').getBoundingClientRect();
+  const dpr=Math.min(quality,window.devicePixelRatio||1),toggle=$('#autoNext');
+  const w=r.width,h=r.height;
+  area={w,h,top:Math.ceil(header.bottom-r.top)+8,bottom:Math.floor(Math.min(footer.top,toggle?.offsetWidth?toggle.getBoundingClientRect().top:footer.top)-r.top)-10};
+  const pw=Math.round(w*dpr),ph=Math.round(h*dpr);
+  if(plot.width!==pw||plot.height!==ph){plot.width=pw;plot.height=ph}
+ }
  function layout(){
+  if(film){if(!summary.active){measure();draw()}return}
   const top=$('header').getBoundingClientRect().bottom,bot=$('footer').getBoundingClientRect().top;
   content.style.fontSize='';
   const size=parseFloat(getComputedStyle(content).fontSize);
@@ -97,27 +128,44 @@ export function mount(host,actions){
  }
  function draw(){
   let i=starts.length-1;while(i>0&&starts[i]>age)i--;
+  if(film){
+   if(index!==i){index=i;content.removeAttribute('aria-label');content.setAttribute('role','status');content.setAttribute('aria-live','polite');content.textContent=beats[i].title+'. '+beats[i].body}
+   if(!area)measure();
+   if(area.w&&area.h&&area.bottom>area.top){
+    const time=reduced?[2.95,8.5,14.1,23.5,27.77,30.3][i]:Math.min(age,30.3);
+    if(area.painted!==time){drawTransfers(plot,time,area);area.painted=time}
+   }
+  }else{
   if(index!==i)enter(i);
   const u=(age-starts[i])/beats[i].seconds;
   if(actual&&!reduced)actual.style.transform='scale('+(1.03+.075*(i%2?1-u:u))+') translateX('+(.9*Math.sin(age*.43))+'%)';
   illustrate(plot,mode,accent,reduced?0:age,u,i,beats[i].cue);
+  }
   buttons.forEach((btn,j)=>{
    const at=tabs[j].at,end=tabs[j+1]?.at??length,active=age>=at&&age<end;
    if(btn.getAttribute('aria-current')!==String(active))btn.setAttribute('aria-current',String(active));
-   btn.style.setProperty('--played',Math.min(1,Math.max(0,(age-at)/(end-at))))
+   const value=String(Math.min(1,Math.max(0,(age-at)/(end-at))));
+   if(btn.style.getPropertyValue('--played')!==value)btn.style.setProperty('--played',value)
   })
  }
  const summary=actions.posterChapter();
  function go(i){
-  if(summary.active){summary.leave();wants=true;run()}
+  if(summary.active){summary.leave();wants=!film||!reduced;run()}
+  if(film)resetSample();
   age=starts[i];index=-1;last=0;draw()
  }
  function frame(now){
   if(disposed||!wants||!visible||document.hidden)return;
-  if(!last||now-last>32){
+  if(film||!last||now-last>32){
+   if(film&&last)sampleCost(now-last);
    const elapsed=last?Math.min(.35,(now-last)/1000):0;
    last=now;
-   if(!summary.active)age+=elapsed*actions.speed;
+   if(!summary.active){
+    // Preserve three real seconds for reading the contact card at every speed.
+    if(film&&age>=length-3)age+=elapsed;
+    else if(film)age=Math.min(length-3,age+elapsed*actions.speed);
+    else age+=elapsed*actions.speed;
+   }
    if(summary.active||age>=length){
     if(!summary.step(elapsed)){wants=false;run();return}
    }else draw()
@@ -125,19 +173,20 @@ export function mount(host,actions){
   rid=requestAnimationFrame(frame)
  }
  function run(){
-  cancelAnimationFrame(rid);last=0;
+  cancelAnimationFrame(rid);last=0;if(film)resetSample();
   const on=visible&&wants&&!document.hidden&&!disposed;
   summary.status(wants);
-  const btn=$('#play');btn.title=wants?'Pause':'Play';btn.setAttribute('aria-label',btn.title);btn.innerHTML=wants?pause:play;
+  const btn=$('#play');btn.title=film&&reduced?'Next chapter':wants?'Pause':'Play';btn.setAttribute('aria-label',btn.title);btn.innerHTML=wants?pause:play;
   root.getAnimations?.().forEach(a=>{if(a.playState!=='finished')on?a.play():a.pause()});
   if(on)rid=requestAnimationFrame(frame)
  }
  buttons.forEach((btn,j)=>btn.onclick=()=>go(tabs[j].i));
- $('#restart').onclick=()=>{wants=true;go(0);run()};
- $('#play').onclick=()=>{if(summary.replay){go(0);return}wants=!wants;if(!wants)summary.hold();run()};
- $('#info').onclick=()=>actions.details(notes(post,beats,mode));
+ $('#restart').onclick=()=>{wants=!film||!reduced;go(0);run()};
+ $('#play').onclick=()=>{if(film&&reduced){if(summary.active)go(0);else if(index<beats.length-1)go(index+1);else summary.jump();return}if(summary.replay){go(0);return}wants=!wants;if(!wants)summary.hold();run()};
+ $('#info').onclick=()=>actions.details(notes(post,beats,mode,drawTransfers));
 
  const observer=new ResizeObserver(layout);observer.observe(host);
+ if(film){observer.observe($('footer'));observer.observe($('header'))}
  document.fonts.ready.then(()=>{if(!disposed)layout()});
  visible=true;draw();visible=false;run();
  return {
@@ -147,7 +196,7 @@ export function mount(host,actions){
     run();
    }
   },
-  motion(v){wants=v;run()},
+  motion(v){wants=v&&!(film&&reduced);run()},
   dispose(){disposed=true;cancelAnimationFrame(rid);observer.disconnect();preload=null;actual=null}
  }
 }

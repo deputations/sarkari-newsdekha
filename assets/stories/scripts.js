@@ -105,12 +105,12 @@ export function story(id){
  shot('March','Final three destinations','March courses','See the original poster for all 32 programmes.', 'flight','03 STOPS',[['Chennai','1–5 Mar · Analytics and AI'],['Munnar','8–12 Mar · Responsible AI'],['Kovalam','8–12 Mar · Leadership and finance']],10)
  ]);
  case 'transfers':return issue('CSS rotational transfers','#0a2945','#7bf3d8','network',[
- shot('Scope','CSS section officers  /  2026','450 officers|53 cadre units','This phase asks listed officers for preferences. The memorandum does not assign new postings.','delhi','450 OFFICERS'),
- shot('Action','Submission deadline','1 January|2027','Check your name on pages 2–16 of the annexure, serial numbers 1 to 450. Submit up to three cadre unit preferences.','desk','3 CHOICES',[],10),
- shot('Groups','Officers listed by cadre group','Four groups','', 'secretariat','53 UNITS',[['Group A','18 units','128'],['Group B','13 units','91'],['Group C','13 units','85'],['Group D','9 units','146']],10),
- shot('Units','Counts of listed officers','Largest units','', 'ministry','OFFICERS',[['Defence','54'],['Home Affairs','38'],['Health & Family Welfare','26'],['Education','25'],['Information & Broadcasting','25'],['Revenue','23']],11),
- shot('Submit','e-HRMS 2.0','Employee|Services','Choose Rotational Transfer in Employee Services at e-hrms.gov.in/home. See the original poster for all 53 units.','typing','e-HRMS',[],9),
- shot('Support','DoPT  /  23 December 2026','Need help?','e-HRMS support','file','SUPPORT',[['Phone','011-43025373'],['Email','support.ehrms-dopt@gov.in']])
+  shot('Listed?','','RTP 2026 · CSS Section Officers','This phase of the Rotational Transfer Policy covers 450 Section Officers of CSS.','','',[],3.4),
+  shot('Deadline','','Notice and last date','DoPT OM No. 6/6/2026-CS-I(S), dated 23 December 2026, asks listed officers to submit preferences by 1 January 2027.','','',[],6.3),
+  shot('Check','','Check the annexure','Check for your name against serial numbers 1 to 450 on pages 2–16 of the official memorandum.','','',[],5.6),
+  shot('Choose','','Choose up to three cadre units','If listed, go to Employee Services > Rotational Transfer in the e-HRMS 2.0 RTP module to submit up to three cadre unit preferences.','','',[],9),
+  shot('Next','','Preferences only','Commerce, Power and Education are examples, not vacancies or recommendations, and the notice does not assign postings.','','',[],4),
+  shot('Help','','e-HRMS help','For help with e-hrms.gov.in, call 011-43025373 or email support.ehrms-dopt@gov.in.','','',[],5)
  ]);
  case 'deputy':return issue('Deputy Secretary','#13283b','#8de3ff','lift',[
  shot('List','CSS  /  Select List 2026','Deputy|Secretary','Ten Under Secretaries are on the 2026 Deputy Secretary Select List. See each current and proposed posting next.','lift','10 OFFICERS'),

@@ -560,7 +560,7 @@ window.addEventListener('storage',e=>{
  if(e.key===speedKey||e.key===null)setSpeed(e.newValue===null?1.25:Number(e.newValue),false);
 });
 const motionPreference=matchMedia('(prefers-reduced-motion: reduce)');
-const showExplainer=p=>hasStory(p)&&!motionPreference.matches;
+const showExplainer=p=>hasStory(p)&&(!motionPreference.matches||p.id==='transfers');
 // A reader's default is independent of skip, speed and Auto-next.
 const readingKey='snd-summaries-only';
 let summariesOnly=false;
@@ -969,11 +969,15 @@ function mountStory(holder,post,full,showRecap=false){
   if(s.dead||s.loading||s.player)return;
   s.loading=true;
   try{
-   const module=post.id==='auli'?await import('./auli-story.js?v=6'):await import('./stories/player.js?v=6');
+   const [module,film]=await Promise.all([
+    post.id==='auli'?import('./auli-story.js?v=6'):import('./stories/player.js?v=9'),
+    post.id==='transfers'?import('./stories/transfers-film.js?v=3'):null
+   ]);
+   const drawTransfers=film?.drawTransfers;
    if(s.dead||!showExplainer(post)||!holder.isConnected||(!full&&!s.visible))return;
    holder.append(el);
    s.player=module.mount(el,{
-    post,
+    post,drawTransfers,
     autoplay:!summariesOnly&&!$('#reader').classList.contains('effects-off'),
     get speed(){return storySpeed},
     posterChapter:()=>s.chapter=posterChapter(s,post),
@@ -1015,10 +1019,9 @@ function mountStory(holder,post,full,showRecap=false){
 function feedAnimation(){
  for(const player of feedPlayers)unmountStory(player);
  feedPlayers.clear();
- if(motionPreference.matches)return;
  for(const holder of all('#feed .skiCard')){
   const post=get(holder.closest('article').dataset.id);
-  feedPlayers.add(mountStory(holder,post,false));
+  if(showExplainer(post))feedPlayers.add(mountStory(holder,post,false));
  }
 }
 new MutationObserver(()=>{
@@ -1121,14 +1124,15 @@ function openPanel(p,type){
   const publicLink=shareLink(p);
   const update=!p.update?'':ext(channel+'/'+p.update,'wa',revised?'Original WhatsApp post (old event date)':'Open this post on WhatsApp');
   const copyLabel='Copy poster link';
-  const source=(p.source?ext(p.source,'doc',p.id==='portal'?'Read the PIB release':'Open official PDF'):'')+(p.second?ext(p.second,'out','Read the PIB release'):'');
+  const source=(p.id==='transfers'?ext('https://e-hrms.gov.in/home','out','e-HRMS 2.0'):'')+(p.source?ext(p.source,'doc',p.id==='portal'?'Read the PIB release':'Open official PDF'):'')+(p.second?ext(p.second,'out','Read the PIB release'):'');
   const pdf=!p.update&&!p.embedded?ext('cards/'+p.id+'.pdf','doc','Open tour poster PDF'):'';
   const download=pdf+'<a class="dialogline" href="'+image(p)+'" download="Sarkari-News-Dekha-'+p.id+'.png">'+icon('down')+'Download infographic</a>';
   if(type==='read'){
    title='Story details';
    html=`<div class="detail"><div class="tiny">${esc(p.issuer)} · ${esc(p.issued||date(p.date))}</div><h3>${esc(p.title)}</h3><p>${esc(p.caption)}</p>
     ${p.id==='women'?sportDetail():p.more?'<p>'+esc(p.more)+'</p>':''}
-    ${p.events.length?'<h4>Key dates</h4>'+p.events.map(e=>'<p><b>'+date(e[0])+'</b> · '+esc(e[2])+'</p>').join(''):''}
+    ${p.id==='transfers'?'<h4>e-HRMS help</h4><p>011-43025373 · support.ehrms-dopt@gov.in</p>':''}
+     ${p.events.length?'<h4>Key dates</h4>'+p.events.map(e=>'<p><b>'+date(e[0])+'</b> · '+esc(e[2])+'</p>').join(''):''}
     ${!p.update?'<p>'+esc(tourRules)+'</p>':''}
     ${nextDue(p)?calendarFile(nextDue(p)):''}
     <p class="note">Check the original notice and any amendments before acting.</p>
@@ -1678,7 +1682,7 @@ const viewer=(()=>{
   $('.swipehint').textContent='← Not interested   ·   ↕ Posters   ·   Like →';
   button('#rSave',saved?'Remove from Saved':'Save',saved);
   button('#rLike',liked?'Remove from Liked':'Like',liked);
-  preload=[list[index-1],list[index+1]].filter(Boolean).map(p=>{
+  preload=story.id==='transfers'?[]:[list[index-1],list[index+1]].filter(Boolean).map(p=>{
    const img=new Image();img.decoding='async';img.fetchPriority='low';img.src=displayImage(p);return img;
   });
  }
@@ -1726,7 +1730,7 @@ const viewer=(()=>{
  }
  function makePhoto(story){
   const img=new Image();img.alt=story.title;img.draggable=false;img.decoding='async';img.fetchPriority='high';
-  img.src=displayImage(story);return img;
+  img.src=story.id==='transfers'?image(story):displayImage(story);return img;
  }
  async function loadPhoto(story){
   const img=makePhoto(story);
@@ -1953,7 +1957,6 @@ const viewer=(()=>{
  }};
 })();
 $('#follow').href=channel;
-render();
 function requestedPoster(){
  const legacy=location.hash.match(/^#post-([a-z0-9-]+)$/);
  const path=location.pathname.match(/^\/p\/([a-z0-9-]+)\/?$/);
@@ -1968,6 +1971,9 @@ function followAddress(){
 window.addEventListener('popstate',followAddress);
 window.addEventListener('hashchange',()=>{if(location.hash.startsWith('#post-'))followAddress()});
 const direct=requestedPoster();
+// The direct transfer link opens in the reader. Its feed is built on exit,
+// so no offscreen posters compete with the opening or the full-size recap.
+if(direct?.id!=='transfers')render();
 const startingList=direct?posts:feedOrder;
 const firstPost=direct||startingList[0];
 if(firstPost){
