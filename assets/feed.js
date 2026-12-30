@@ -74,6 +74,7 @@ const chosenView=()=>phone.matches?(mobileMode==='swipe'&&!portraitFeed.matches?
 const smaller=new Set(["4f4e670d092d","152ff09891b6","158998063743","e546db313c57","788f9b2f3ecf","df2aa43fc010","9115e0066cef","dda8457ad231","cef170b3a429"]);
 const displayImage=p=>phone.matches&&!p.embedded&&(smaller.has(p.revision)||!p.update)?'assets/small/'+p.revision+'.webp':image(p);
 let page='Feed',filter='',mode=chosenView(),timer,visible=[],activePost=null;
+let browsePage=null;
 const act=(op,ic,name,cls='')=>`<button class="action ${cls}" data-op="${op}" title="${esc(name)}" aria-label="${esc(name)}">${icon(ic)}</button>`;
 const ext=(url,ic,name)=>`<a class="dialogline" href="${esc(url)}" target="_blank" rel="noreferrer noopener">${icon(ic)} ${esc(name)}<i class="end">${icon('out')}</i></a>`;
 const option=(op,ic,name)=>`<button class="dialogline" data-op="${op}">${icon(ic)} ${esc(name)}</button>`;
@@ -143,7 +144,7 @@ function watchPoster(p,img){
 }
 function watchFeed(){
  watcher?.disconnect();
- if($('#reader').open||panel.open||document.hidden||!window.IntersectionObserver)return;
+ if(browsePage||$('#reader').open||panel.open||document.hidden||!window.IntersectionObserver)return;
  watcher=new IntersectionObserver(entries=>{
   if($('#reader').open||panel.open)return;
   for(const entry of entries){
@@ -392,13 +393,14 @@ function storyCover(p,library){
   ${library?`<small>${stamp}${reason?'<span class="reason">'+esc(reason)+'</span>':''}</small>`:''}</span>
  </button>`;
 }
-function openLibrary(view='foryou'){
+function openLibrary(view='foryou',target=inner){
  checkDate();
  dismissReaction();
  stopWatching();watcher?.disconnect();
  let section='All',limit=30;
- panel.className='library';
- inner.innerHTML=`<div class="dialogtop"><h2 id="dtitle">Browse posters</h2>${act('close','close','Close')}</div>
+ const modal=target===inner;
+ if(modal)panel.className='library';
+ target.innerHTML=`<div class="dialogtop">${modal?'<h2 id="dtitle">Browse posters</h2>'+act('close','close','Close'):'<h1 id="browseTitle">Browse posters</h1>'}</div>
  <div class="libSections" role="group" aria-label="Browse sections">
  <button data-section="foryou">For You</button>
  <button data-section="deadlines">Closing soon <b></b></button>
@@ -425,7 +427,8 @@ function openLibrary(view='foryou'){
  };
  const showCollection=(rows,p=rows[0])=>{
   if(!p)return;
-  panel.close();pausedId='';viewer.start(p,false,rows);
+  if(modal)panel.close();
+  pausedId='';viewer.start(p,false,rows);
  };
  function deadlines(){
   const upcomingDates=upcoming();
@@ -531,8 +534,10 @@ function openLibrary(view='foryou'){
   seen.clear();saveSeen();syncSeen();results();
  };
  query.oninput=type.onchange=month.onchange=focus.onchange=sort.onchange=()=>results();
- results();panel.showModal();panel.scrollTop=0;
+ results();
+ if(modal){panel.showModal();panel.scrollTop=0}
  tabs.querySelector('[aria-pressed=true]').focus({preventScroll:true});
+ return ()=>results(false);
 }
 $('#browseReader').onclick=()=>openLibrary();
 $('#dueReader').onclick=()=>openLibrary('deadlines');
@@ -540,6 +545,66 @@ $('#dueReader').onclick=()=>openLibrary('deadlines');
 function toast(msg){let el=$('#notice');el.textContent=msg;el.classList.add('on');clearTimeout(timer);timer=setTimeout(()=>el.classList.remove('on'),2000)}
 const navigation=Object.entries(pages).map(([n,i])=>`<button class="navbtn" data-page="${n}">${icon(i)}${n}</button>`).join('');
 $('#nav').innerHTML=$('#dock').innerHTML=navigation;
+// Feed navigation has its own address. Only the reader uses a modal library.
+const browseURL='/?view=browse';
+const atBrowseURL=()=>location.pathname==='/'&&new URLSearchParams(location.search).get('view')==='browse';
+function browseTitle(){
+ document.title='Browse posters | Sarkari News Dekha';
+ if(online)$('link[rel="canonical"]').href=location.origin+browseURL;
+}
+function browseNav(){
+ all('.navbtn').forEach(b=>{
+  const active=b.dataset.page===(browsePage?'Browse':page)&&(browsePage!==null||!filter);
+  b.classList.toggle('active',active);b.setAttribute('aria-pressed',active);
+ });
+}
+function showBrowse(push=true){
+ if(browsePage){$('#libQuery')?.focus();return}
+ const main=document.createElement('main'),content=document.createElement('div');
+ main.id='browsePage';main.className='library';main.setAttribute('aria-labelledby','browseTitle');
+ content.className='libBody';main.append(content);
+ const nav=document.createElement('nav');
+ nav.id='browseNav';nav.setAttribute('aria-label','Main navigation');nav.innerHTML=navigation;
+ browsePage={main,nav,y:scrollY,feedY:feeds.scrollTop,focus:document.activeElement};
+ if(online&&push)history.pushState({fromFeed:true},'',browseURL);
+ browseTitle();
+ inner.replaceChildren();
+ $('.brand').after(nav);$('header').after(main);
+ document.body.classList.add('browsing');
+ $('.skip').href='#libQuery';
+ browseNav();syncPlayers();window.scrollTo(0,0);
+ browsePage.refresh=openLibrary('foryou',content);
+}
+function hideBrowse(){
+ if(!browsePage)return;
+ const {main,nav,y,feedY,focus}=browsePage;
+ main.remove();nav.remove();browsePage=null;
+ document.body.classList.remove('browsing');
+ $('.skip').href='#feed';
+ address(null);
+ if(!feeds.childElementCount)render();
+ browseNav();feeds.scrollTop=feedY;window.scrollTo(0,y);
+ focus?.focus({preventScroll:true});watchFeed();syncPlayers();
+}
+function returnFromBrowse(){
+ if(online&&history.state?.fromFeed)history.back();
+ else hideBrowse();
+}
+// Keep the controls and filtered list while a story is open. Detaching them
+// lets the reader use its own search, filters and detail panels independently.
+function suspendBrowse(){
+ const b=browsePage;
+ b.scroll=b.main.querySelector('.libList').scrollTop;b.pageY=scrollY;
+ b.main.remove();
+}
+function resumeBrowse(story){
+ const b=browsePage;
+ inner.replaceChildren();$('header').after(b.main);browseTitle();
+ b.refresh();
+ const list=b.main.querySelector('.libList');
+ list.scrollTop=b.scroll;window.scrollTo(0,b.pageY);
+ (list.querySelector('[data-pick="'+key(story)+'"]')||b.main.querySelector('[data-section][aria-pressed=true]'))?.focus({preventScroll:true});
+}
 $('#topics').innerHTML=topics.map(n=>`<button class="topic" data-filter="${esc(n)}">${icon(topic(n)[0])}${esc(n)}</button>`).join('');
 $('#chips').innerHTML=['',...topics].map(n=>`<button class="chip" data-filter="${esc(n)}">${esc(n||'All news')}</button>`).join('');
 function eventCard({day,name,type,p},full=false){
@@ -985,7 +1050,7 @@ function posterChapter(s,post){
 function syncPlayers(){
  if(!panel.isConnected)return;
  const reader=$('#reader').open;
- const focused=reader?readerPlayer:feedFocus();
+ const focused=reader?readerPlayer:browsePage?null:feedFocus();
  for(const s of [...feedPlayers,readerPlayer]){
   if(!s?.player)continue;
   // Returning to an inline story after a one-off replay should show its poster again.
@@ -1095,7 +1160,7 @@ function render(anchor=''){
  const cal=page==='Calendar',terms=search.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
  visible=(page==='Feed'&&!terms.length&&!filter?feedOrder:posts).filter(p=>(!groups[page]||groups[page].has(key(p)))&&(!filter||filter===p.topic)&&terms.every(t=>[p.title,p.issuer,p.topic,p.caption,p.more,p.issued,date(p.date),JSON.stringify(p.events),p.id==='women'?JSON.stringify(sports):''].join(' ').toLowerCase().includes(t)));
  $('#title').textContent=terms.length?'Search results':(filter|| (page==='Feed'?'For You':page));
- all('.navbtn').forEach(b=>{let yes=b.dataset.page===page&&!filter;b.classList.toggle('active',yes);b.setAttribute('aria-pressed',yes)});
+ browseNav();
  all('[data-mode]').forEach(b=>{let yes=b.dataset.mode===mode;b.classList.toggle('active',yes);b.setAttribute('aria-pressed',yes)});
  if($('#feedReading'))$('#feedReading').hidden=cal;
  $('.toggle').style.display=cal?'none':'';$('#chips').hidden=page!=='Feed';$('#chips').style.cssText=page!=='Feed'?'display:none':'';
@@ -1284,7 +1349,11 @@ document.addEventListener('click',e=>{
  const b=e.target.closest('button,[data-op]');
  if(!b)return;
  const d=b.dataset;
- if(d.page==='Browse'){openLibrary();return}
+ if(d.page==='Browse'){showBrowse();return}
+ if(d.page&&browsePage){
+  if(d.page==='Feed'&&page==='Feed'){returnFromBrowse();return}
+  hideBrowse();
+ }
  if(d.page){change(d.page);return}
  if(d.jump){if(hasStory(get(d.jump)))viewer.start(get(d.jump));else jump(d.jump);return}
  if(d.topic!==undefined){panel.close();change('Feed',d.topic);return}
@@ -1313,6 +1382,11 @@ $('#find').onclick=findNews;
 search.oninput=()=>{page='Feed';filter='';render();window.scrollTo(0,0)};
 document.onkeydown=e=>{
  if(panel.open||viewer.isOpen())return;
+ if(browsePage){
+  if(e.key==='Escape')returnFromBrowse();
+  if(e.key==='/'&&e.target!==$('#libQuery')&&!e.metaKey&&!e.ctrlKey&&!e.altKey){e.preventDefault();$('#libQuery').focus()}
+  return;
+ }
  if(e.key==='Escape'){change('Feed');search.blur()}
  if(document.body.classList.contains('swiping')&&e.target!==search&&!e.ctrlKey&&!e.metaKey&&!e.altKey){
   const dir={ArrowDown:1,ArrowUp:-1,PageDown:1,PageUp:-1}[e.key];
@@ -1809,6 +1883,10 @@ const viewer=(()=>{
   dismissReaction();cancelHold();resetCue();
   cancelTap();clearTap();message('');
   const alreadyOpen=dlg.open;
+  if(!alreadyOpen&&browsePage)suspendBrowse();
+  const exitLabel=browsePage?'Back to Browse':'Exit to feed';
+  $('#exitReader').lastChild.textContent=exitLabel;
+  $('#exitReader').setAttribute('aria-label',exitLabel);$('#exitReader').title=exitLabel;
   watcher?.disconnect();stopWatching();pausedId='';
   list=collection?collection.slice():visible.includes(p)?visible.slice():posts.slice();
   meterItems=list;
@@ -1827,8 +1905,8 @@ const viewer=(()=>{
   $('#exitReader').focus({preventScroll:true});
   fx.open(current().topic,initial&&!summariesOnly);
   openStory(showRecap);
-  if(!alreadyOpen)hasHistory=!initial&&online;
-  address(p,!alreadyOpen&&hasHistory);
+  if(!alreadyOpen)hasHistory=(!initial||!!browsePage)&&online;
+  address(p,!initial&&!alreadyOpen&&hasHistory);
   watchPoster(p,img);
  }
  function exit(fromBack=false){
@@ -1840,6 +1918,7 @@ const viewer=(()=>{
   else if(!fromBack)address(null);
   document.title='Sarkari News Dekha';
   hasHistory=false;
+  if(browsePage){resumeBrowse(story);return}
   if(!visible.includes(story)||page==='Calendar')change('Feed');
   watchFeed();
   if(page==='Saved'||page==='Liked')render(key(story));
@@ -2002,18 +2081,21 @@ function requestedPoster(){
 function followAddress(){
  const p=requestedPoster();
  if(panel.open)panel.close();
- if(p){change('Feed');viewer.start(p,true,posts)}
- else if(viewer.isOpen())viewer.exit(true);
+ if(p){if(!browsePage)change('Feed');viewer.start(p,true,posts);return}
+ if(viewer.isOpen())viewer.exit(true);
+ if(atBrowseURL()){if(!browsePage)showBrowse(false)}
+ else if(browsePage)hideBrowse();
 }
 window.addEventListener('popstate',followAddress);
 window.addEventListener('hashchange',()=>{if(location.hash.startsWith('#post-'))followAddress()});
 const direct=requestedPoster();
 // A direct film link opens in the reader. Its feed is built on exit,
 // so no offscreen posters compete with the opening or the full-size recap.
-if(!isFilm(direct))render();
+if(!isFilm(direct)&&!atBrowseURL())render();
 const startingList=direct?posts:feedOrder;
 const firstPost=direct||startingList[0];
-if(firstPost){
- history.scrollRestoration='manual';
+history.scrollRestoration='manual';
+if(atBrowseURL())showBrowse(false);
+else if(firstPost){
  viewer.start(firstPost,true,startingList);
 }
