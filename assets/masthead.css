@@ -1,0 +1,42 @@
+/* Colours from the approved Sarkari News Dekha masthead and ND monogram.
+   Blue-grey is a tint of the eye. The orange is darkened for small text. All measurements and type stay as published. */
+:root{
+ --masthead:#dd4c02;--saffron:#f27d02;--mist:#dcebf2;--charcoal:#323130;
+ --iris:#285c7b;--iris-dark:#1f4757;--iris-pale:#e8f0f5;
+ --orange:#a63703;--soft:var(--mist);--bg:#f7f8fa;
+}
+.brand span{color:var(--charcoal)}
+.brand small{color:var(--orange)}
+.navbtn.active,.topic.active,.chip.active{color:var(--orange);background-color:var(--mist)}
+.navbtn.active svg,.topic.active svg{color:var(--masthead)}
+.navbtn:not(.active):hover,.topic:not(.active):hover,.when:hover{background-color:var(--iris-pale);color:var(--iris-dark)}
+.searchbox{background-color:#f1f3f4}
+.searchbox:focus-within{border-color:var(--iris)}
+button:focus-visible,a:focus-visible,input:focus-visible,.feedSort:focus-within{outline-color:var(--iris)}
+.date{background-color:var(--iris-dark);color:var(--mist)}
+.date small{color:#fff}
+.aside-title button,.read,.save.chosen{color:var(--iris)}
+.feedSort.active,.feedSort:hover,#feedReading[aria-checked=true]{
+ background-color:var(--iris-pale);border-color:#c2d5e0;color:var(--iris-dark)
+}
+#feedReading[aria-checked=true] i{background-color:var(--iris)}
+.toggle button.active,.swiping .toggle button.active{color:var(--iris-dark);background-color:var(--iris-pale)}
+.cardhead .round{color:var(--iris-dark);background-color:var(--iris-pale)}
+.cardFlags .readFlag:not(.seen),.tile .readFlag:not(.seen){color:var(--iris-dark);background-color:var(--iris-pale)}
+:is(.cardFlags,.tile,.library) .priority:not(.level2),.library .libSections b:not(:empty),
+:is(.cardFlags,.tile,.library) .duePill:not(.laterDue){color:#913100;background-color:var(--mist)}
+.libTabs button[aria-pressed=true],.eventDate,.resumeBtn{background-color:var(--iris-dark)}
+.libSections button[aria-pressed=true]{color:var(--orange);border-color:var(--masthead)}
+.libFind label:focus-within{border-color:var(--iris)}
+.coverTopic::before,.coverFlags .readFlag:not(.seen)::before{background-color:var(--saffron)}
+.posterURL{background:var(--iris-pale);color:var(--iris-dark)}
+#reader .reader-brand span{color:#f4f9fc}
+#reader .reader-brand img{filter:drop-shadow(0 0 1px #dcebf288)}
+#reader .meter div:after{background:var(--mist)}
+#reader .priority:not(.level2),#storyDate .duePill{color:var(--iris-dark);background:var(--mist)}
+#reader #rDetails{background-color:var(--mist);color:var(--charcoal)}
+#reader #rDetails:hover{background-color:#eef6fa}
+@media(max-width:705px){
+ .chip.active{background-color:var(--iris-dark);color:white}
+ #dock .navbtn.active{background-color:transparent}
+}
