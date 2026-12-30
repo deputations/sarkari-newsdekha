@@ -363,6 +363,35 @@ window.addEventListener('storage',e=>{
  }
 });
 
+// Reuse each story's own photograph. Where the photo lives inside a poster,
+// frame only that region of the matching revision, never its printed copy.
+const coverPhoto={
+ 'uttarkashi-harsil':'harsil','sikkim-gangtok':'gangtok',chess:'chess',
+ training:'desk',transfers:'secretariat',deputy:'sign',director:'ministry',ehrms:'doctor'
+};
+const topicPhoto={Tours:'valley',Sports:'track',Health:'clinic',Pensions:'couple',
+ 'Digital services':'typing',Training:'desk',Transfers:'delhi',Promotions:'file'};
+// Left and top as percentages of the source, plus the photo width in percent.
+const coverCrop={
+ '788f9b2f3ecf':[5.8,30.2,28], // Emergency
+ 'cef170b3a429':[4.65,26.6,29.2], // Sports Meet
+ 'df2aa43fc010':[3.1,25.1,37],   // Pension portal
+ '28d8fd629f07':[55.2,14.5,40]   // Auli
+};
+function storyCover(p,library){
+ const crop=coverCrop[p.revision];
+ const src=crop?'assets/small/'+p.revision+'.webp':'assets/stories/'+(coverPhoto[p.id]||topicPhoto[p.topic]||'desk')+'.webp';
+ const viewed=library&&seenAt(p);
+ const stamp=viewed?'Viewed '+new Date(viewed).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'}):date(p.date);
+ const reason=library?.reason;
+ const frame=crop?` style="width:${10000/crop[2]}%;transform:translate(-${crop[0]}%,-${crop[1]}%)"`:'';
+ return `<button type="button" class="storyCover ${library?'libItem':'side-story'}" ${library?'data-pick':'data-jump'}="${key(p)}">
+  <span class="coverArt${crop?' cropped':''}"><img alt="" loading="lazy" decoding="async"${frame} src="${src}"></span>
+  ${library?`<span class="coverFlags">${labelPriority(p)}<span class="readFlag ${viewed?'seen':''}">${viewed?'✓ Seen':'Unseen'}</span></span>`:''}
+  <span class="coverText"><span class="coverTopic">${esc(p.topic)}</span><strong>${esc(p.title)}</strong>
+  ${library?`<small>${stamp}${reason?'<span class="reason">'+esc(reason)+'</span>':''}</small>`:''}</span>
+ </button>`;
+}
 function openLibrary(view='foryou'){
  checkDate();
  dismissReaction();
@@ -449,6 +478,7 @@ function openLibrary(view='foryou'){
   });
   tabs.querySelector('b').textContent=urgent().length||'';
   controls.hidden=view!=='foryou';
+  box.classList.toggle('coverGrid',view==='foryou');
   $('.libFoot span').textContent=sessionOnly?'History lasts for this session.':'History and interests stay in this browser.';
   clear.hidden=view==='deadlines'||!posts.some(seenAt);
   if(view==='deadlines'){deadlines();return}
@@ -485,12 +515,8 @@ function openLibrary(view='foryou'){
    filterTabs.querySelector('[aria-pressed=true]').focus({preventScroll:true});
   });
   $('#libSummary').textContent=rows.length+' poster'+(rows.length===1?'':'s');
-  box.innerHTML=rows.slice(0,limit).map(p=>{
-   const viewed=seenAt(p);
-   const thumb=(!p.embedded&&(smaller.has(p.revision)||!p.update))?'assets/small/'+p.revision+'.webp':image(p);
-   const stamp=viewed?'Viewed '+new Date(viewed).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'}):date(p.date);
-   return `<button class="libItem" data-pick="${key(p)}"><img alt="" loading="lazy" src="${thumb}"><span><small>${labelPriority(p)}${esc(p.topic)} · ${stamp}</small><strong>${esc(p.title)}</strong>${sort.value==='foryou'?'<em class="reason">'+esc(why(p,scores))+'</em>':''}</span><span class="readFlag ${viewed?'seen':''}">${viewed?'✓ Seen':'Unseen'}</span></button>`;
-  }).join('')||'<p class="libEmpty">'+(words.length||type.value||focus.value||month.value?'No matches. Try another topic or search.':section==='Seen'?'Posters you view will appear here.':section==='Saved'?'Bookmark a poster to find it here.':'You’re all caught up. Choose Seen to revisit a poster.')+'</p>';
+  box.innerHTML=rows.slice(0,limit).map(p=>storyCover(p,{reason:sort.value==='foryou'?why(p,scores):''})).join('')||
+   '<p class="libEmpty">'+(words.length||type.value||focus.value||month.value?'No matches. Try another topic or search.':section==='Seen'?'Posters you view will appear here.':section==='Saved'?'Bookmark a poster to find it here.':'You’re all caught up. Choose Seen to revisit a poster.')+'</p>';
   box.querySelectorAll('[data-pick]').forEach(b=>b.onclick=()=>{
    showCollection(rows,get(b.dataset.pick));
   });
@@ -524,7 +550,7 @@ let feedOrder=ordered(posts);
 function stories(exclude){
  if(phone.matches){$('#stories').replaceChildren();return}
  const list=feedOrder.filter(p=>p.id!==exclude).slice(0,3);
- $('#stories').innerHTML=list.map(p=>`<button class="side-story" data-jump="${key(p)}" style="${tint(p)}"><span class="thumb thumb-${p.id}"><img src="${image(p)}" alt=""></span><span><strong>${esc(p.title)}</strong><span class="tiny">${esc(p.topic)}</span></span></button>`).join('');
+ $('#stories').innerHTML=list.map(p=>storyCover(p)).join('');
 }
 function imageTag(p,i){return `<img draggable="false" src="${displayImage(p)}" width="1600" height="2000" alt="${esc(p.imageAlt||p.title)}" loading="${i<2?'eager':'lazy'}" fetchpriority="${i===0?'high':'auto'}" decoding="async">`}
 // Opt in only when a corresponding animated edition has been authored.
