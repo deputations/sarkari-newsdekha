@@ -561,6 +561,50 @@ window.addEventListener('storage',e=>{
 });
 const motionPreference=matchMedia('(prefers-reduced-motion: reduce)');
 const showExplainer=p=>hasStory(p)&&!motionPreference.matches;
+// A reader's default is independent of skip, speed and Auto-next.
+const readingKey='snd-summaries-only';
+let summariesOnly=false;
+try{summariesOnly=localStorage.getItem(readingKey)==='on'}catch{}
+const readingButtons=[];
+function reflectReading(){
+ for(const btn of readingButtons){
+  btn.setAttribute('aria-checked',String(summariesOnly));
+  btn.title=summariesOnly?'Turn off to play explainers by default':'Open every story on its poster and wait for manual navigation';
+ }
+}
+function setReading(on,persist=true){
+ if(on===summariesOnly)return;
+ summariesOnly=on;reflectReading();
+ if(persist)try{localStorage.setItem(readingKey,on?'on':'off')}catch{
+  const msg='Preference applies to this visit only';
+  if(viewer.isOpen())viewer.notify(msg);else toast(msg);
+ }
+ if(on&&$('#introSkip'))$('#introSkip').click();
+ for(const s of [...feedPlayers,readerPlayer]){
+  if(!s?.player||s.dead)continue;
+  s.el.classList.toggle('reading',on);
+  if(on)s.chapter.jump(false);
+  else if(s.chapter.active){
+   s.el.shadowRoot.querySelector('#restart').click();
+   if($('#reader').classList.contains('effects-off'))s.player.motion(false);
+  }
+ }
+ syncPlayers();
+}
+if(online&&!motionPreference.matches){
+ for(const [id,before] of [['feedReading','.toolbar .toggle'],['readerReading','#exitReader']]){
+  const btn=document.createElement('button');
+  btn.type='button';btn.id=id;btn.className='readingSwitch';
+  btn.setAttribute('role','switch');btn.setAttribute('aria-label','Summaries only');
+  btn.innerHTML='<span>Summaries only</span><i aria-hidden="true"></i>';
+  btn.onclick=()=>setReading(!summariesOnly);
+  $(before).before(btn);readingButtons.push(btn);
+ }
+ reflectReading();
+ window.addEventListener('storage',e=>{
+  if(e.key===readingKey||e.key===null)setReading(e.newValue==='on',false);
+ });
+}
 let autoNext=!motionPreference.matches;
 try{autoNext=autoNext&&localStorage.getItem('snd-auto-next')!=='off'}catch{}
 let scrollTime=-Infinity,interactionTime=-Infinity;
@@ -591,6 +635,14 @@ function addAutoSwitch(s){
  const root=s.el.shadowRoot,group=root.querySelector('#controls,#control');
  const style=document.createElement('style');
  style.textContent=`
+ #playOnce{display:none}
+ :host(.reading) #autoNext,:host(.reading.recapping) :is(#restart,#play),:host(.reading.recapping) #hint span{display:none!important}
+ :host(.reading.recapping) #playOnce{display:inline-flex;align-items:center;justify-content:center;gap:6px;grid-column:1/-1;font:700 12px DM,Arial,sans-serif;background:#fff;color:#10243a;white-space:nowrap;min-height:31px;padding:6px 10px;border-radius:24px}
+ :host(.reading.recapping) #playOnce:before{content:'';border-left:8px solid currentColor;border-block:5px solid transparent}
+ :host(.reading.recapping[data-layout=side]) #playOnce{font-size:11px;padding-inline:8px}
+ @container(max-width:360px){
+  :host(.reading.recapping) #playOnce{font-size:11px;padding-inline:8px}
+ }
  #autoNext{display:flex;align-items:center;justify-content:center;gap:6px;border:1px solid #ffffff42;background:#061a2dde;color:white;border-radius:30px;padding:7px 10px;font:700 clamp(10px,1.3cqw,13px) DM,Arial,sans-serif;white-space:nowrap}
  #autoNext i{display:block;position:relative;width:26px;height:15px;border-radius:12px;background:#617689;transition:background .18s}
  #autoNext i:before{content:'';position:absolute;top:2px;left:2px;background:#fff;width:11px;height:11px;border-radius:50%;transition:transform .18s}
@@ -617,6 +669,14 @@ function addAutoSwitch(s){
  }
  `;
  root.append(style);
+ const once=document.createElement('button');
+ once.type='button';once.id='playOnce';once.textContent='Play explainer';
+ once.title='Play this explainer once and keep summaries only on';
+ once.onclick=()=>{
+  root.querySelector('#restart').click();
+  root.querySelector('#play').focus({preventScroll:true});
+ };
+ group.append(once);
  const toggle=document.createElement('button');
  toggle.type='button';toggle.id='autoNext';toggle.setAttribute('role','switch');
  toggle.setAttribute('aria-label','Auto-next');
@@ -849,28 +909,28 @@ function posterChapter(s,post){
   tab.setAttribute('aria-current','false');
   tab.style.setProperty('--played','0');tab.style.setProperty('--progress','0');
  }
- function jump(){
+ function jump(focus=true){
   if(!active)enter();
   held=true;s.player.motion(false);update();
-  if(root.activeElement===skip||(!root.activeElement&&s.full))(picker.offsetWidth?picker:tab).focus({preventScroll:true});
+  if(focus&&(root.activeElement===skip||(!root.activeElement&&s.full)))(picker.offsetWidth?picker:tab).focus({preventScroll:true});
  }
  skip.onclick=tab.onclick=jump;
  return {
   jump,leave,
   get active(){return active},
   get complete(){return complete},
-  get replay(){return active&&(last()||complete||!autoNext)},
+  get replay(){return active&&(summariesOnly||last()||complete||!autoNext)},
   status(on){playing=on;if(active&&on)held=false;update()},
   refresh(){
    if(!active)return;
-   if(!autoNext||last())s.player.motion(false);
+   if(summariesOnly||!autoNext||last())s.player.motion(false);
    else if(!held&&!complete&&!$('#reader').classList.contains('effects-off'))s.player.motion(true);
    update();
   },
   hold(){if(active&&!complete)held=true},
   step(seconds){
    if(!active){enter();seconds=0}
-   if(last()||!autoNext||complete)return false;
+   if(summariesOnly||last()||!autoNext||complete)return false;
    const now=performance.now();
    if(document.hidden||!s.active||panel.open||heldPointers.size||now-interactionTime<450||
       (s.full?$('#reader').classList.contains('enlarged'):touchFeed||document.activeElement===search||now-scrollTime<700))return true;
@@ -890,6 +950,8 @@ function syncPlayers(){
  const focused=reader?readerPlayer:feedFocus();
  for(const s of [...feedPlayers,readerPlayer]){
   if(!s?.player)continue;
+  // Returning to an inline story after a one-off replay should show its poster again.
+  if(summariesOnly&&!s.full&&s.active&&s!==focused&&!s.chapter.active)s.chapter.jump(false);
   s.active=!document.hidden&&!panel.open&&s.visible&&s===focused&&s.el.isConnected;
   s.player.visible(s.active);
  }
@@ -912,7 +974,7 @@ function mountStory(holder,post,full,showRecap=false){
    holder.append(el);
    s.player=module.mount(el,{
     post,
-    autoplay:!$('#reader').classList.contains('effects-off'),
+    autoplay:!summariesOnly&&!$('#reader').classList.contains('effects-off'),
     get speed(){return storySpeed},
     posterChapter:()=>s.chapter=posterChapter(s,post),
     details(html){
@@ -928,7 +990,8 @@ function mountStory(holder,post,full,showRecap=false){
    }
    addAutoSwitch(s);
    el.classList.add('loaded');
-   if(showRecap)s.chapter.jump();
+   el.classList.toggle('reading',summariesOnly);
+   if(summariesOnly||showRecap)s.chapter.jump(!summariesOnly);
    syncPlayers();
   }catch(err){
    if(s.dead)return;
@@ -994,6 +1057,7 @@ function render(anchor=''){
  $('#title').textContent=terms.length?'Search results':(filter|| (page==='Feed'?'For You':page));
  all('.navbtn').forEach(b=>{let yes=b.dataset.page===page&&!filter;b.classList.toggle('active',yes);b.setAttribute('aria-pressed',yes)});
  all('[data-mode]').forEach(b=>{let yes=b.dataset.mode===mode;b.classList.toggle('active',yes);b.setAttribute('aria-pressed',yes)});
+ if($('#feedReading'))$('#feedReading').hidden=cal;
  $('.toggle').style.display=cal?'none':'';$('#chips').hidden=page!=='Feed';$('#chips').style.cssText=page!=='Feed'?'display:none':'';
  all('.topic,.chip').forEach(b=>{let yes=filter===b.dataset.filter;b.classList.toggle('active',yes);b.setAttribute('aria-pressed',yes)});
  const dates=cal?events.filter(e=>visible.includes(e.p)):[];
@@ -1538,7 +1602,7 @@ function createLightStage(reader,frame,reduced){
   wake();
  });
  window.addEventListener('pageshow',e=>{
-  if(e.persisted&&reader.open&&!reader.classList.contains('enlarged')&&!document.querySelector('#panel').open)intro();
+  if(!summariesOnly&&e.persisted&&reader.open&&!reader.classList.contains('enlarged')&&!document.querySelector('#panel').open)intro();
  });
  document.querySelector('#panel').addEventListener('close',wake);
  return {open,close,wake,size,skip:cancelIntro,replay,enabled:()=>!disabled};
@@ -1686,7 +1750,7 @@ const viewer=(()=>{
    const photo=await loadPhoto(list[next]);
    if(generation!==token||!dlg.open)return;
    clearTimeout(loading);message('');
-   if(automatic&&(!automatic.chapter?.complete||automatic!==readerPlayer||document.hidden||panel.open||!autoNext||!fx.enabled()||pointers.size))return;
+   if(automatic&&(summariesOnly||!automatic.chapter?.complete||automatic!==readerPlayer||document.hidden||panel.open||!autoNext||!fx.enabled()||pointers.size))return;
    closeStory();print.replaceChildren(photo);
    index=next;activePost=current();pausedId='';fit();refresh();address(current());openStory();
    if(!dlg.contains(document.activeElement)&&!panel.open)dlg.focus({preventScroll:true});
@@ -1720,7 +1784,7 @@ const viewer=(()=>{
    else message('Could not load this image. Try the next poster.',0);
   };
   $('#exitReader').focus({preventScroll:true});
-  fx.open(current().topic,initial);
+  fx.open(current().topic,initial&&!summariesOnly);
   openStory(showRecap);
   if(!alreadyOpen)hasHistory=!initial&&online;
   address(p,!alreadyOpen&&hasHistory);

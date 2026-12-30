@@ -642,3 +642,62 @@ dialog.library[open]{display:flex;flex-direction:column;width:min(610px,96vw);he
  #reader.recapMode{--floor:54px;--roof:54px}
  #reader.recapMode .reader-info{display:none}
 }
+
+/* The same default follows the reader through the feed and full-screen stories. */
+.readingSwitch,#reader #readerReading{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:34px;border-radius:24px;font-size:12px;font-weight:700;letter-spacing:-.15px;white-space:nowrap;padding:0 10px;flex:none}
+.readingSwitch i{position:relative;width:26px;height:15px;border-radius:16px;background:#7e8b99}
+.readingSwitch i:after{content:"";width:11px;height:11px;position:absolute;top:2px;left:2px;border-radius:50%;background:white;transition:transform .15s}
+.readingSwitch[aria-checked=true] i{background:#ed621d}
+.readingSwitch[aria-checked=true] i:after{transform:translateX(11px)}
+#feedReading{border:1px solid var(--line);color:var(--ink)}
+#feedReading[aria-checked=true]{color:#913706;background:#fff2e9;border-color:#f8c6a8}
+#feedReading[hidden],#reader.enlarged #readerReading{display:none}
+.toolbar:has(#feedReading){gap:7px}
+.toolbar:has(#feedReading) :is(h1,#choose-topic){min-width:0;overflow:hidden;white-space:nowrap}
+.toolbar:has(#feedReading) #choose-topic span{overflow:hidden;text-overflow:ellipsis}
+.toolbar:has(#feedReading) .toggle{flex:none}
+#reader #readerReading{position:absolute;z-index:4;right:var(--rim);top:calc(var(--inset) + var(--rim) + 103px);background:#0b1b2ede;color:white;border:1px solid #ffffff42}
+#reader #readerReading[aria-checked=true]{background:#402417;border-color:#ff995c99;color:#ffe2cb}
+@media(max-width:970px),(max-height:550px){
+ #reader #readerReading{top:calc(var(--inset) + 98px);font-size:11px;padding:0 7px;gap:5px}
+}
+@media(max-height:470px) and (orientation:landscape){
+ #reader #readerReading{flex-direction:column;gap:3px;width:92px;font-size:10px;min-height:38px;right:5px;padding:2px}
+}
+@media(max-aspect-ratio:13/10) and (min-height:480px),(max-width:550px) and (orientation:portrait){
+ #reader:has(#readerReading) #exitReader{font-size:0;gap:0;padding:0;min-width:38px;width:38px;right:7px}
+ #reader #readerReading{top:calc(var(--inset) + 8px);right:51px;min-height:38px;font-size:12px;width:139px}
+ #reader:has(#readerReading) #motionToggle{right:196px}
+ #reader:has(#readerReading) #dueReader{right:240px}
+}
+@media(max-width:631px) and (orientation:portrait){
+ #reader:has(#readerReading) .reader-brand span{display:none}
+ #reader:has(#readerReading) #browseReader{left:56px}
+}
+@media(max-width:432px) and (orientation:portrait){
+ #reader:has(#readerReading) #browseReader{left:48px;min-width:36px;padding:0 6px}
+ #reader:has(#readerReading) #browseReader span{display:none}
+ #reader:has(#readerReading) #browseReader svg{display:block}
+ #reader:has(#readerReading) .reader-brand{left:5px;min-width:36px}
+ #reader:has(#readerReading) .reader-brand img{width:34px}
+ #reader #readerReading{width:126px;font-size:11px}
+ #reader:has(#readerReading) #motionToggle{right:181px;min-width:34px;width:34px}
+ #reader:has(#readerReading) #dueReader{right:222px;min-width:32px;width:32px}
+}
+@media(max-width:370px) and (orientation:portrait){
+ #reader:has(#readerReading) #browseReader .newCount{display:none}
+}
+@media(max-width:346px) and (orientation:portrait){
+ #reader:has(#readerReading) #dueReader{display:none}
+}
+@media(max-width:450px){
+ .toolbar:has(#feedReading) #feedReading{font-size:11px;gap:5px;padding:0 6px}
+ .toolbar:has(#feedReading) h1{font-size:17px}
+ .toolbar:has(#feedReading) .toggle button{width:31px}
+ .toolbar:has(#feedReading){padding-inline:9px;gap:4px}
+}
+@media(max-width:355px){
+ .toolbar:has(#feedReading) #feedReading{font-size:10.5px;padding:0 4px}
+ .toolbar:has(#feedReading) .toggle button{width:28px}
+ .toolbar:has(#feedReading) #choose-topic:not([hidden]){font-size:14px;gap:2px}
+}
