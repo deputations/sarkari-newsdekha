@@ -536,6 +536,35 @@ let readerPlayer=null;
 // A shared playback setting for both types of animated story.
 const storySpeed=1.25;
 const motionPreference=matchMedia('(prefers-reduced-motion: reduce)');
+const viewKey='snd-view-v1';
+const defaultView=()=>online&&!motionPreference.matches?'explainer':'poster';
+let storyView=defaultView();
+try{
+ const saved=localStorage.getItem(viewKey);
+ if(online&&['poster','explainer'].includes(saved))storyView=saved;
+}catch{}
+const showExplainer=p=>storyView==='explainer'&&hasStory(p);
+function reflectView(){
+ document.body.dataset.view=storyView;
+ all('.viewChoice').forEach(group=>{group.hidden=!online});
+ all('.viewChoice button').forEach(b=>{
+  b.setAttribute('aria-pressed',String(b.dataset.view===storyView))
+ });
+}
+function selectView(next,persist=true){
+ if(!online||!['poster','explainer'].includes(next)||next===storyView)return;
+ storyView=next;reflectView();
+ if(persist)try{localStorage.setItem(viewKey,next)}catch{
+  if(viewer.isOpen())viewer.notify('View changed for this session only');else toast('View changed for this session only');
+ }
+ viewer.changeView();
+ feedAnimation();
+}
+reflectView();
+all('.viewChoice button').forEach(b=>b.onclick=()=>selectView(b.dataset.view));
+window.addEventListener('storage',e=>{
+ if(e.key===viewKey||e.key===null)selectView(e.newValue||defaultView(),false);
+});
 let autoNext=!motionPreference.matches;
 try{autoNext=autoNext&&localStorage.getItem('snd-auto-next')!=='off'}catch{}
 let scrollTime=-Infinity,interactionTime=-Infinity;
@@ -622,7 +651,7 @@ function feedFocus(){
  return best;
 }
 function finishedStory(s){
- if(s.dead||!s.el.isConnected)return 'stop';
+ if(s.dead||!s.el.isConnected||storyView!=='explainer')return 'stop';
  if(!autoNext)return 'repeat';
  if(document.hidden||panel.open||!s.visible||heldPointers.size||performance.now()-interactionTime<450)return 'wait';
  if(s.full)return viewer.advance(s);
@@ -649,7 +678,7 @@ function unmountStory(s){
  s.dead=true;s.observer?.disconnect();s.player?.dispose();s.el.remove();
  if(s.full)$('#reader').classList.remove('skiMode');
 }
-function mountStory(holder,post,full,onOriginal,manual=false){
+function mountStory(holder,post,full){
  const el=document.createElement('div');
  el.className='skiView';el.setAttribute('role','region');el.setAttribute('aria-label',post.title+' · Animated story');
  const s={el,full,visible:full,dead:false};
@@ -657,13 +686,12 @@ function mountStory(holder,post,full,onOriginal,manual=false){
   if(s.dead||s.loading||s.player)return;
   s.loading=true;
   try{
-   const module=post.id==='auli'?await import('./auli-story.js?v=3'):await import('./stories/player.js?v=2');
-   if(s.dead||!holder.isConnected||(!full&&!s.visible))return;
+   const module=post.id==='auli'?await import('./auli-story.js?v=4'):await import('./stories/player.js?v=3');
+   if(s.dead||!showExplainer(post)||!holder.isConnected||(!full&&!s.visible))return;
    holder.append(el);
    s.player=module.mount(el,{
     post,
-    autoplay:manual||!$('#reader').classList.contains('effects-off'),
-    original:onOriginal,
+    autoplay:!$('#reader').classList.contains('effects-off'),
     speed:storySpeed,
     finish:()=>finishedStory(s),
     details(html){
@@ -676,18 +704,17 @@ function mountStory(holder,post,full,onOriginal,manual=false){
    });
    if(full){
     $('#reader').classList.add('skiMode');
-    $('#skiPlay').hidden=true;
    }
    addAutoSwitch(s);
    el.classList.add('loaded');
-   if(full&&manual===false&&!$('#reader').classList.contains('effects-off')&&el.animate){
+   if(full&&!$('#reader').classList.contains('effects-off')&&el.animate){
     el.animate([{opacity:.1,transform:'translateY(12px) scale(.975)'},{opacity:1,transform:'none'}],{duration:550,easing:'ease-out'});
    }
    syncPlayers();
   }catch(err){
    if(s.dead)return;
    unmountStory(s);
-   if(full){onOriginal();viewer.notify('Animation unavailable. Showing original poster.')}
+   if(full){viewer.notify('Explainer unavailable. Showing the poster.');viewer.resumeBackground()}
   }finally{s.loading=false}
  }
  if(full)load();
@@ -706,9 +733,10 @@ function mountStory(holder,post,full,onOriginal,manual=false){
 function feedAnimation(){
  for(const player of feedPlayers)unmountStory(player);
  feedPlayers.clear();
+ if(storyView!=='explainer')return;
  for(const holder of all('#feed .skiCard')){
   const post=get(holder.closest('article').dataset.id);
-  feedPlayers.add(mountStory(holder,post,false,()=>viewer.start(post,false,null,true)));
+  feedPlayers.add(mountStory(holder,post,false));
  }
 }
 new MutationObserver(()=>{
@@ -1504,32 +1532,37 @@ const viewer=(()=>{
   const restart=dlg.classList.contains('skiMode');if(restart)closeStory();
   fx.replay();if(restart)openStory();resumeViewing()
  }};
- const animationButton=$('#skiPlay');
  let storyToken=0;
  function closeStory(){
   storyToken++;unmountStory(readerPlayer);readerPlayer=null;
-  dlg.classList.remove('skiMode','skiOriginal','skiPending');animationButton.hidden=true;
+  dlg.classList.remove('skiMode','skiPending');
  }
- function original(){
-  closeStory();dlg.classList.add('skiOriginal');animationButton.hidden=false;
-  fit();fx.wake();animationButton.focus({preventScroll:true})
- }
- function openStory(manual=false){
+ function openStory(){
   closeStory();
-  if(!hasStory(current())||!dlg.open)return;
-  if(!manual&&(reduce.matches||!fx.enabled())){original();return}
+  if(!dlg.open||!showExplainer(current()))return;
   const token=storyToken;
   dlg.classList.add('skiPending');
   const ready=()=>{
-   if(token!==storyToken||!dlg.open||!hasStory(current()))return;
+   if(token!==storyToken||!dlg.open||!showExplainer(current()))return;
    dlg.classList.remove('skiPending');
-   if(!manual&&!fx.enabled()){original();return}
-   readerPlayer=mountStory(stage,current(),true,original,manual);
+   readerPlayer=mountStory(stage,current(),true);
   };
   const intro=print.getAnimations?.().find(a=>a.playState==='running'||a.pending);
   if(intro)intro.finished.then(ready,ready);else ready();
  }
- animationButton.onclick=()=>{setZoom(1);fit();openStory(true);$('#exitReader').focus({preventScroll:true})};
+ function changeView(){
+  if(!dlg.open||travelling)return;
+  clearTap();cancelHold();resetCue();dismissReaction();
+  pointers.clear();swipe=null;ignoreTap=true;
+  fx.skip();closeStory();setZoom(1);fit();
+  if(showExplainer(current()))openStory();
+  else{
+   fx.wake();
+   if(fx.enabled()&&!reduce.matches)print.animate?.([{opacity:.3,transform:'scale(.96)'},{opacity:1,transform:'none'}],{duration:320,easing:'ease-out'});
+   if(storyView==='explainer')message('This story is available as a poster only.');
+  }
+  resumeViewing();
+ }
  $('#motionToggle').addEventListener('click',()=>{
   readerPlayer?.player?.motion(fx.enabled());for(const s of feedPlayers)s.player?.motion(fx.enabled())
  });
@@ -1574,7 +1607,7 @@ const viewer=(()=>{
  function fit(){
   if(!dlg.open)return;
   vertical=!!getComputedStyle(dlg).getPropertyValue('--roof').trim();
-  const room=stage.clientHeight-(vertical&&dlg.classList.contains('skiOriginal')?46:0),windowWidth=stage.clientWidth;
+  const room=stage.clientHeight,windowWidth=stage.clientWidth;
   w=Math.min(windowWidth,room*.8);
   if(!vertical){
    const margin=windowWidth>970?Math.max(206,windowWidth*.19):windowWidth<=600?Math.min(134,windowWidth*.265):159;
@@ -1862,18 +1895,18 @@ const viewer=(()=>{
   if(next<0||next>=list.length){
    message(next<0?'First poster':'Last poster · Browse to see more',1350);return;
   }
-  const token=++generation;
+  const token=++generation,viewAtStart=storyView;
   stopWatching();fx.skip();setZoom(1);travelling=true;$('#dueReader').disabled=$('#browseReader').disabled=true;message('');
   const loading=setTimeout(()=>{if(token===generation)message('Loading poster…',0)},270);
   try{
    const photo=await loadPhoto(list[next]);
    if(generation!==token||!dlg.open)return;
    clearTimeout(loading);message('');
-   if(automatic&&(automatic!==readerPlayer||document.hidden||panel.open||!autoNext||!fx.enabled()||pointers.size))return;
+   if(automatic&&(storyView!=='explainer'||automatic!==readerPlayer||document.hidden||panel.open||!autoNext||!fx.enabled()||pointers.size))return;
    const previous=print.lastElementChild;
    const fromStory=dlg.classList.contains('skiMode');
    closeStory();
-   if(!previous||hasStory(list[next])||fromStory){
+   if(!previous||showExplainer(list[next])||fromStory){
     print.replaceChildren(photo);
     if(fromStory&&photo.animate&&fx.enabled()&&!reduce.matches){
      photo.animate([{opacity:.15,transform:'scale(.94)'},{opacity:1,transform:'scale(1)'}],{duration:480,easing:'ease-out'});
@@ -1881,7 +1914,7 @@ const viewer=(()=>{
    }
    else await turn(previous,photo,dir);
    if(generation!==token||!dlg.open)return;
-   index=next;activePost=current();pausedId='';fit();refresh();address(current());openStory();
+   index=next;activePost=current();pausedId='';fit();refresh();address(current());if(viewAtStart===storyView)openStory();
    if(fx.enabled()&&!reduce.matches&&photo.animate){
     $('#storyCount b').animate([{opacity:0,transform:'translateY('+dir*10+'px)'},{opacity:1,transform:'translateY(0)'}],{duration:280,easing:'ease-out'});
     const arrow=dir>0?$('#next'):$('#previous');
@@ -1891,10 +1924,14 @@ const viewer=(()=>{
   }catch{if(token===generation)message('Could not load this poster. Try again.')}
   finally{
    clearTimeout(loading);
-   if(token===generation){clearMotion();travelling=false;$('#dueReader').disabled=$('#browseReader').disabled=false;transform();resumeViewing()}
+   if(token===generation){
+    clearMotion();travelling=false;$('#dueReader').disabled=$('#browseReader').disabled=false;
+    if(viewAtStart!==storyView)changeView();
+    transform();resumeViewing();
+   }
   }
  }
- function start(p,initial=false,collection=null,staticView=false){
+ function start(p,initial=false,collection=null){
   closeStory();
   dismissReaction();cancelHold();resetCue();
   cancelTap();clearTap();clearMotion();message('');
@@ -1916,7 +1953,7 @@ const viewer=(()=>{
   };
   $('#exitReader').focus({preventScroll:true});
   fx.open(current().topic,initial);
-  if(hasStory(p)&&staticView)original();else openStory();
+  openStory();
   if(!alreadyOpen)hasHistory=!initial&&online;
   address(p,!alreadyOpen&&hasHistory);
   watchPoster(p,img);
@@ -2066,9 +2103,9 @@ const viewer=(()=>{
  new ResizeObserver(fit).observe(stage);
  window.addEventListener('resize',fit);
  panel.addEventListener('close',()=>{if(dlg.open)fit()});
- return {start,isOpen:()=>dlg.open,exit,notify:message,
+ return {start,isOpen:()=>dlg.open,exit,notify:message,changeView,resumeBackground:fx.wake,
  advance(s){
-  if(s!==readerPlayer||!dlg.open||!dlg.classList.contains('skiMode'))return 'stop';
+  if(!showExplainer(current())||s!==readerPlayer||!dlg.open||!dlg.classList.contains('skiMode'))return 'stop';
   if(travelling||swipe||pointers.size||zoom>1||performance.now()<wheelUntil)return 'wait';
   if(index+1>=list.length){
    message('End of this list · Browse to see more',2600);

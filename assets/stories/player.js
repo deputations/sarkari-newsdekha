@@ -45,7 +45,7 @@ export function mount(host,actions){
  const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
  root.innerHTML=`<style>${style}</style><section id="edition" class="${mode}" style="--ink:${ink};--accent:${accent}">
  <div id="visual"><canvas id="illustration" width="880" height="332" aria-hidden="true"></canvas></div>
- <header><img src="assets/auli-header.png" alt="Sarkari News Dekha"><button id="original">View original poster</button></header>
+ <header><img src="assets/auli-header.png" alt="Sarkari News Dekha"></header>
  <div id="story" aria-label="${esc(post.title)}"></div>
  <div id="cue"></div><span id="source">${esc(icons[mode])} &nbsp; / &nbsp; ${esc(post.issued||post.date)}</span>
  <footer><div id="chapters" aria-label="Story chapters">${tabs.map(s=>'<button aria-label="Jump to '+esc(s.title)+'"><i></i>'+esc(s.title)+'</button>').join('')}</div>
@@ -138,7 +138,7 @@ export function mount(host,actions){
  $('#restart').onclick=()=>{wants=true;go(0);run()};
  $('#play').onclick=()=>{wants=!wants;if(ended&&wants)go(0);run()};
  $('#info').onclick=()=>actions.details(notes(post,beats,mode));
- $('#original').onclick=actions.original;
+
  const observer=new ResizeObserver(layout);observer.observe(host);
  document.fonts.ready.then(()=>{if(!disposed)layout()});
  visible=true;draw();visible=false;run();
