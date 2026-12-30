@@ -385,18 +385,14 @@ function storyCover(p,library){
  const viewed=library&&seenAt(p);
  // The CGHS card OM is dated 21 Dec. The second date marks the e-Service Book launch.
  const issued=p.id==='ehrms'&&p.issued==='21 & 25 Dec 2026'?'21 Dec 2026':p.issued?.split(' · ')[0];
- const stamp=issued?'<span class="issueLabel">Issued </span>'+esc(issued):'Posted '+date(p.date);
+ const stamp=issued?'Issued '+issued:'Posted '+date(p.date);
  const reason=library?.reason;
  const frame=crop?` style="width:${10000/crop[2]}%;transform:translate(-${crop[0]}%,-${crop[1]}%)"`:'';
  return `<button type="button" class="storyCover ${library?'libItem':'side-story'}" ${library?'data-pick':'data-jump'}="${key(p)}">
   <span class="coverArt${crop?' cropped':''}"><img alt="" loading="lazy" decoding="async"${frame} src="${src}"></span>
-  <span class="coverFlags">
-   ${library?labelPriority(p):''}
-   <span class="coverDate">${stamp}</span>
-   ${library?`<span class="readFlag ${viewed?'seen':''}">${viewed?'✓ Seen':'Unseen'}</span>`:''}
-  </span>
+  ${library?`<span class="coverFlags">${labelPriority(p)}<span class="readFlag ${viewed?'seen':''}">${viewed?'✓ Seen':'Unseen'}</span></span>`:''}
   <span class="coverText"><span class="coverTopic">${esc(p.topic)}</span><strong>${esc(p.title)}</strong>
-  ${reason?'<small class="reason">'+esc(reason)+'</small>':''}</span>
+  <small>${esc(stamp)}${reason?'<span class="reason">'+esc(reason)+'</span>':''}</small></span>
  </button>`;
 }
 function openLibrary(view='foryou',target=inner){

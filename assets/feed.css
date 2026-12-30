@@ -737,13 +737,11 @@ dialog.library[open]{display:flex;flex-direction:column;width:min(764px,96vw);he
 .coverTopic{display:flex;align-items:center;gap:7px;font-size:11px;font-weight:700;letter-spacing:.11em;text-transform:uppercase}
 .coverTopic::before{content:"";width:3px;height:12px;border-radius:1px;background:#ff8847}
 .coverText strong{display:block;margin-top:4px;font-size:19px;line-height:1.18;letter-spacing:-.32px;text-wrap:pretty}
-.coverText small{display:block;margin-top:7px;font-size:12px;line-height:1.28;font-weight:500;color:#acf1dc}
-.storyCover{container-type:inline-size}
-.coverFlags{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;position:absolute;inset:11px 11px auto;gap:4px;z-index:1}
-.coverFlags>span{grid-row:1;white-space:nowrap;font:700 11px/1.35 DM,Arial,sans-serif;padding:4px 8px;border-radius:7px;margin:0}
-.coverFlags .priority{grid-column:1;justify-self:start}
-.coverFlags .coverDate{grid-column:2;color:white;background:#071525db;font-size:12px;font-variant-numeric:tabular-nums}
-.coverFlags .readFlag{grid-column:3;justify-self:end;color:white;background:#071525db}
+.coverText small{display:flex;align-items:baseline;gap:8px;margin-top:7px;font-size:12px;line-height:1.28;font-weight:500;color:#e0e9f3}
+.coverText .reason{padding-left:8px;border-left:1px solid #ffffff73;color:#acf1dc}
+.coverFlags{display:flex;align-items:center;position:absolute;inset:11px 11px auto;gap:4px;z-index:1}
+.coverFlags .readFlag,.coverFlags .priority{font-size:11px;line-height:1.35;padding:4px 8px;border-radius:7px;margin:0}
+.coverFlags .readFlag{margin-left:auto;color:white;background:#071525db}
 .coverFlags .readFlag:not(.seen)::before{content:"";width:6px;height:6px;margin-right:5px;border-radius:50%;background:#ff985e}
 .coverFlags .readFlag.seen{color:#beffeb}
 .side-story{--pad:13px;min-height:152px;padding-top:66px;border-radius:11px}
@@ -807,7 +805,7 @@ dialog.library[open]{display:flex;flex-direction:column;width:min(764px,96vw);he
  .libItem{--pad:clamp(10px,1.55dvh,16px);min-height:min-content;padding-top:clamp(36px,6dvh,66px)}
  .libItem:focus-visible{outline-offset:-3px}
  .libItem strong{font-size:clamp(15px,1.26vw,20px)}
- .libItem .coverText small{margin-top:5px}
+ .libItem .coverText small{flex-wrap:wrap;row-gap:3px;margin-top:5px}
  .libItem .coverFlags{inset:9px 10px auto}
  .libFoot{grid-area:4/1/5/-1;padding:4px 0;min-height:38px;border:none}
  #monthStats{grid-area:4/1/5/-1;justify-self:center;gap:10px;width:min(32vw,430px)}
@@ -816,17 +814,8 @@ dialog.library[open]{display:flex;flex-direction:column;width:min(764px,96vw);he
  .library :is(#inner,.libBody){column-gap:6px;grid-template-columns:285px 1fr 1fr 1fr 1fr 1fr}
  .libTabs button,.library .libControls select{font-size:12px}
  .library .libControls select{padding-inline:3px}
- .libItem .coverText small{font-size:11px}
-}
-@container (max-width:299px){
- .libItem .coverFlags{inset:8px 7px auto}
- .libItem .coverFlags>span{padding-inline:5px}
- .libItem .issueLabel{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
-}
-@container (max-width:244px){
- .libItem .coverFlags{inset:7px 5px auto;gap:2px}
- .libItem .coverFlags>span{font-size:10px;padding-inline:4px}
- .libItem .coverFlags .coverDate{font-size:11px}
+ .libItem .coverText small{font-size:11px;column-gap:5px}
+ .libItem .coverText .reason{padding-left:5px}
 }
 
 /* The Browse page replaces the feed columns and shares the site navigation. */
