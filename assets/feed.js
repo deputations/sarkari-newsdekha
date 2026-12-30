@@ -534,7 +534,31 @@ const controlEvent=e=>e.composedPath().some(el=>el?.matches?.('button,a,input,se
 const feedPlayers=new Set();
 let readerPlayer=null;
 // A shared playback setting for both types of animated story.
-const storySpeed=1.25;
+const rates=[1,1.25,1.5,2,3],speedKey='snd-playback-speed';
+let storySpeed=1.25;
+try{
+ const saved=Number(localStorage.getItem(speedKey));
+ if(rates.includes(saved))storySpeed=saved;
+}catch{}
+function setSpeed(rate,persist=true){
+ if(!rates.includes(rate))return;
+ const ratio=rate/storySpeed;
+ storySpeed=rate;
+ if(persist)try{localStorage.setItem(speedKey,String(rate))}catch{}
+ for(const s of [...feedPlayers,readerPlayer]){
+  const root=s?.el.shadowRoot;
+  if(!root)continue;
+  const speed=root.querySelector('#storySpeed');
+  if(speed)speed.value=String(rate);
+  // Retime any in-progress entrance without seeking or unpausing the story.
+  for(const anim of root.getAnimations?.()||[]){
+   if(anim.playState==='running'||anim.playState==='paused')anim.updatePlaybackRate(anim.playbackRate*ratio);
+  }
+ }
+}
+window.addEventListener('storage',e=>{
+ if(e.key===speedKey||e.key===null)setSpeed(e.newValue===null?1.25:Number(e.newValue),false);
+});
 const motionPreference=matchMedia('(prefers-reduced-motion: reduce)');
 const showExplainer=p=>hasStory(p)&&!motionPreference.matches;
 let autoNext=!motionPreference.matches;
@@ -646,69 +670,148 @@ function posterChapter(s,post){
  const chapters=find('#chapters'),earlier=[...chapters.children];
  const skip=document.createElement('button');
  skip.id='skipPoster';skip.type='button';
- skip.innerHTML='Skip to poster <svg viewBox="0 0 18 18" aria-hidden="true"><path d="m4 4 7 5-7 5zM14 4v10"/></svg>';
- header.append(skip);
+ skip.innerHTML='Skip to summary <svg viewBox="0 0 18 18" aria-hidden="true"><path d="m4 4 7 5-7 5zM14 4v10"/></svg>';
+ const tools=document.createElement('div'),speed=document.createElement('select');
+ tools.id='quickTools';speed.id='storySpeed';speed.title='Playback speed';
+ speed.setAttribute('aria-label','Playback speed');
+ for(const rate of rates)speed.add(new Option(rate+'×',String(rate)));
+ speed.value=String(storySpeed);
+ speed.onchange=()=>setSpeed(Number(speed.value));
+ tools.append(speed,skip);header.append(tools);
  const tab=document.createElement('button');
  tab.type='button';tab.id='summaryTab';tab.setAttribute('aria-label','Skip to poster summary');
  tab.innerHTML='<i></i>Summary';chapters.append(tab);
+ const picker=document.createElement('select');
+ picker.id='chapterPicker';picker.setAttribute('aria-label','Go to chapter');
+ earlier.forEach((b,i)=>picker.add(new Option(b.getAttribute('aria-label').replace(/^Jump to /,''),String(i))));
+ picker.add(new Option('Summary','summary'));picker.value='summary';
+ picker.onchange=()=>{
+  const dest=earlier[Number(picker.value)];
+  if(dest){dest.click();dest.focus({preventScroll:true})}
+  picker.value='summary';
+ };
+ for(const select of [speed,picker]){
+  select.onkeydown=e=>e.stopPropagation();
+  select.onwheel=e=>e.stopPropagation();
+ }
  const scene=document.createElement('section');
  scene.id='summary';scene.setAttribute('aria-label','Final chapter · Poster summary');
- scene.innerHTML='<div id="wrapText"><small>Final chapter · Summary</small><h2></h2><div id="hint"><b>Summary</b><span></span><button type="button"></button></div></div><img draggable="false">';
- scene.querySelector('h2').textContent=post.title;
- const photo=scene.querySelector('img'),counter=scene.querySelector('span'),zoom=scene.querySelector('button');
- photo.alt=post.title+' · Complete poster';photo.src=displayImage(post);
- photo.onerror=()=>{photo.onerror=null;photo.src=image(post)};
+ scene.innerHTML='<img draggable="false">';
+ const hint=document.createElement('div');
+ hint.id='hint';hint.innerHTML='<b>Summary</b><span></span><button type="button"></button>';
+ const photo=scene.querySelector('img'),counter=hint.querySelector('span'),zoom=hint.querySelector('button');
+ photo.alt=post.title+' · Complete poster';
+ photo.onerror=()=>{photo.onerror=null;photo.src=displayImage(post)};
+ photo.src=s.full?image(post):displayImage(post);
+ footer.prepend(picker,hint);
  zoom.textContent=s.full?'Zoom in':'Full screen';
  zoom.onclick=()=>s.full?viewer.zoomPoster():openPanel(post,'zoom');
  footer.before(scene);
  const style=document.createElement('style');
  style.textContent=`
- #skipPoster{display:flex;align-items:center;gap:5px;background:#081b30e8;color:white;border:1px solid #ffffff65;font:700 clamp(12px,1.5cqw,15px) DM,Arial,sans-serif;border-radius:32px;white-space:nowrap;padding:9px 14px;min-height:34px}
- #skipPoster svg{width:15px;height:15px;fill:currentColor;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round}
- #skipPoster:hover,#hint button:hover{background:#1c3950}
+ #quickTools{display:flex;align-items:center;gap:6px}
+ #skipPoster,#quickTools select,#chapterPicker{background:#081b30ed;color:white;border:1px solid #ffffff65;font:700 clamp(12px,1.45cqw,15px) DM,Arial,sans-serif;border-radius:32px;white-space:nowrap;padding:0 12px;height:38px;cursor:pointer;touch-action:manipulation}
+ #quickTools select,#chapterPicker{color-scheme:dark;padding-right:4px;font-variant-numeric:tabular-nums}
+ #quickTools option,#chapterPicker option{background:#081b30;color:white}
+ #skipPoster{display:flex;align-items:center;gap:5px}
+ #skipPoster svg{width:14px;height:14px;fill:currentColor;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round}
+ #skipPoster:hover,#hint button:hover,#quickTools select:hover{background:#1c3950}
  #chapters button{flex:1 1 auto;min-width:0}
  #chapters[style*="--label-size"] button{font-size:var(--label-size)}
- #summary{display:none}
- :host(.recapping) #summary{display:flex;position:absolute;align-items:center;justify-content:space-between;inset:2.2% 3% 12% 4.6%;z-index:3;gap:2%}
- :host(.recapping) :is(#story,#cue,#source,#lap,#flash,#skipPoster,#illustration){visibility:hidden;pointer-events:none}
- :host(.recapping) #visual,:host(.recapping) #world,:host(.recapping) #flat,:host(.recapping) #snow{opacity:.22}
- #summary img{width:58%;height:100%;object-fit:contain;min-width:0;cursor:zoom-in;user-select:none;-webkit-user-drag:none}
- #wrapText{width:40%;margin-top:6cqh}
- #wrapText small{display:block;color:var(--accent,#ffb15d);font:700 clamp(10px,1.35cqw,17px) DM,Arial,sans-serif;letter-spacing:.14em;text-transform:uppercase}
- #wrapText h2{font:700 min(3.4cqw,5.5cqh)/1.09 DM,Arial,sans-serif;color:white;text-wrap:balance;margin:.4em 0 .8em}
- #hint{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;font:600 clamp(11px,1.43cqw,16px) DM,Arial,sans-serif;color:#e2eaf1;font-variant-numeric:tabular-nums}
- #hint b{display:none}
- #hint button{padding:6px 12px;border-radius:24px;border:1px solid #ffffff60;background:#061a2d99;font-weight:700;color:white}
- :host(.recapping) footer{z-index:4}
- @container (orientation:portrait){
-  #skipPoster{font-size:clamp(11px,3.15cqw,15px);padding:6px 10px;gap:3px}
-  :host(.recapping) header,#wrapText h2,#wrapText small{display:none}
-  :host(.recapping) #summary{inset:0 0 14%;flex-direction:column-reverse;gap:4px}
-  #summary img{flex:1;width:100%;min-height:0;height:auto}
-  #wrapText{width:100%;margin:0}
-  #hint{font-size:clamp(11px,3.15cqw,16px);justify-content:center}
-  #hint b{display:inline;color:var(--accent,#ffb15d)}
-  #hint button{padding:5px 11px}
-  #chapters{gap:4px}
+ #summary,#hint,#chapterPicker{display:none}
+ @container(max-width:650px){
+  header img{width:min(38cqw,calc(90cqw - 186px));margin-left:-1.8cqw}
+  #quickTools{gap:4px}
+  #quickTools select,#skipPoster{font-size:clamp(11px,3cqw,13px);height:34px;padding-inline:8px}
+  #quickTools select{padding-right:2px}
+  #skipPoster svg{display:none}
  }
- @container (orientation:landscape) and (max-width:850px){
-  #skipPoster{font-size:11px;padding:5px 9px;min-height:28px}
+ @container(max-width:350px){
+  header img{width:32cqw}
+  #quickTools select,#skipPoster{font-size:10.5px;padding-left:6px}
+ }
+ @container(orientation:landscape) and (max-width:850px){
   #chapters{gap:3px}
-  #wrapText h2{font-size:min(3.2cqw,5cqh)}
-  #hint{gap:4px 7px;font-size:10px}
-  #hint button{padding:4px 8px}
  }
- @container (orientation:landscape) and (max-width:630px){
+ @container(orientation:landscape) and (max-width:630px){
   #chapters button{font-size:clamp(8px,1.32cqw,10px)}
   #chapters{flex:1}
+ }
+ @container(orientation:portrait){#chapters{gap:4px}}
+
+ /* The last chapter uses the largest uncropped 4:5 image that fits. */
+ :host(.recapping) :is(header,#story,#cue,#source,#lap,#flash,#illustration){visibility:hidden;pointer-events:none}
+ :host(.recapping) :is(#visual,#world,#flat,#snow){opacity:.15}
+ :host(.recapping) #summary{display:block;position:absolute;inset:0 0 38px;z-index:3}
+ #summary img{display:block;width:100%;height:100%;object-fit:contain;cursor:zoom-in;user-select:none;-webkit-user-drag:none}
+ :host(.recapping) footer{z-index:4;bottom:0;left:0;right:0;display:flex;align-items:center;justify-content:center;gap:5px}
+ :host(.recapping) #hint{display:flex;align-items:center;justify-content:center;gap:10px;font:600 12px DM,Arial,sans-serif;color:#eff6ff;white-space:nowrap;font-variant-numeric:tabular-nums}
+ #hint b{color:var(--accent,#ffb15d)}
+ #hint button{padding:5px 9px;border-radius:24px;border:1px solid #ffffff60;background:#061a2d99;font-size:12px;font-weight:700;color:white}
+ :host(.recapping) #autoNext{position:static}
+ :host(.recapping) #autoNext span{display:inline}
+ :host(.recapping) :is(#control,#controls){display:flex;align-items:center;justify-content:center;gap:6px}
+ :host(.recapping) .transport{height:32px;width:32px}
+ :host(.recapping) #info{font-size:12px;padding:6px 9px}
+ :host(.recapping) #info svg{display:none}
+
+ /* Keep the full chapter list in the unused space below a tall screen's poster. */
+ :host(.recapping[data-layout=tall]) #summary{bottom:116px}
+ :host(.recapping[data-layout=tall]) footer{height:116px;flex-direction:column;padding:4px 3%}
+ :host(.recapping[data-layout=tall]) #chapters{flex:none;width:100%}
+ :host(.recapping[data-layout=tall]) #chapters button{padding:10px 0 2px;text-align:center;font-size:clamp(10px,3cqw,15px)}
+
+ /* In landscape, dock the timeline beside the poster so the page uses all the height. */
+ :host(.recapping[data-layout=side]) #summary{inset:0 auto 0 min(50cqw - 40cqh,100cqw - 80cqh - 124px);width:80cqh}
+ :host(.recapping[data-layout=side]) footer{inset:0 0 0 auto;width:clamp(124px,50cqw - 40cqh,182px);padding:8px;flex-direction:column;gap:clamp(8px,2.4cqh,26px)}
+ :host(.recapping[data-layout=side]) #hint{flex-direction:column;font-size:13px}
+ :host(.recapping[data-layout=side]) #hint b{font-size:16px}
+ :host(.recapping[data-layout=side]) #chapters{flex:none;flex-direction:column;gap:6px;width:100%;max-width:126px}
+ :host(.recapping[data-layout=side]) #chapters button{flex:none;padding:9px 0 0;text-align:left;font-size:clamp(12px,1.72cqh,15px)}
+ :host(.recapping[data-layout=side]) :is(#control,#controls){display:grid;grid-template-columns:repeat(2,40px);justify-items:center;gap:9px}
+ :host(.recapping[data-layout=side]) :is(#info,#autoNext){grid-column:1/-1;width:104px;padding:7px 4px;font-size:12px}
+ :host(.recapping[data-layout=side]) .transport{width:38px;height:38px}
+ :host(.recapping[data-layout=side]) #autoNext span{display:inline}
+
+ /* In tight layouts, keep every chapter one menu away. */
+ :host(.recapping[data-layout=compact]) footer{height:38px;flex-direction:row;gap:6px}
+ :host(.recapping[data-layout=compact]) #chapters{display:none}
+ :host(.recapping[data-layout=compact]) #chapterPicker{display:block;order:-1;height:30px;max-width:103px;padding-left:8px;font-size:12px}
+ :host(.recapping[data-layout=compact]) #hint b{display:none}
+ :host(.recapping[data-layout=compact]) #hint{gap:6px}
+ @container(max-width:525px){
+  :host(.recapping[data-layout=compact]) #info,:host(.recapping[data-layout=compact]) #autoNext span{display:none}
+  :host(.recapping[data-layout=compact]) #autoNext{min-height:30px;padding:4px 6px}
+ }
+ @container(max-width:390px){
+  :host(.recapping[data-layout=compact]) #chapterPicker{font-size:11px;max-width:87px;padding-left:5px}
+  :host(.recapping[data-layout=compact]) :is(#hint,footer,#control,#controls){gap:4px;font-size:11px}
+  :host(.recapping[data-layout=compact]) #hint button{font-size:11px;padding:5px 6px}
+  :host(.recapping[data-layout=compact]) .transport{width:29px;height:29px}
+ }
+ @container(max-width:346px){
+  :host(.recapping[data-layout=compact]) #autoNext{display:none}
+ }
+ @container(max-height:550px){
+  :host(.recapping[data-layout=side]) #chapters{display:none}
+  :host(.recapping[data-layout=side]) #chapterPicker{display:block;order:-1;height:32px;font-size:12px;max-width:108px}
+  :host(.recapping[data-layout=side]) #hint b{display:none}
+  :host(.recapping[data-layout=side]) footer{gap:9px}
+ }
+ @container(max-height:300px){
+  :host(.recapping[data-layout=side]) #info{display:none}
  }
  `;
  root.append(style);
  const fit=()=>{
   if(s.dead)return;
-  const box=host.getBoundingClientRect(),bottom=footer.getBoundingClientRect().top;
-  const gap=find('#autoNext')?.getBoundingClientRect().top;
-  scene.style.bottom=(box.bottom-Math.min(bottom,gap||bottom)+6)+'px';
+  const {width,height}=host.getBoundingClientRect();
+  if(host.classList.contains('recapping')){
+   const layout=width-height*.8>=124?'side':height-width*1.25>=116?'tall':'compact';
+   if(host.dataset.layout!==layout)host.dataset.layout=layout;
+   chapters.style.removeProperty('--label-size');
+   if(layout!=='tall')return;
+  }
   // Preserve descriptive chapter labels without letting neighbouring labels touch.
   chapters.style.removeProperty('--label-size');
   let size=parseFloat(getComputedStyle(tab).fontSize);
@@ -741,7 +844,7 @@ function posterChapter(s,post){
  function leave(){
   if(!active)return;
   active=false;complete=false;held=false;
-  host.classList.remove('recapping');
+  host.classList.remove('recapping');delete host.dataset.layout;
   if(s.full)$('#reader').classList.remove('recapMode');
   tab.setAttribute('aria-current','false');
   tab.style.setProperty('--played','0');tab.style.setProperty('--progress','0');
@@ -749,7 +852,7 @@ function posterChapter(s,post){
  function jump(){
   if(!active)enter();
   held=true;s.player.motion(false);update();
-  if(root.activeElement===skip||(!root.activeElement&&s.full))tab.focus({preventScroll:true});
+  if(root.activeElement===skip||(!root.activeElement&&s.full))(picker.offsetWidth?picker:tab).focus({preventScroll:true});
  }
  skip.onclick=tab.onclick=jump;
  return {
@@ -804,13 +907,13 @@ function mountStory(holder,post,full,showRecap=false){
   if(s.dead||s.loading||s.player)return;
   s.loading=true;
   try{
-   const module=post.id==='auli'?await import('./auli-story.js?v=5'):await import('./stories/player.js?v=4');
+   const module=post.id==='auli'?await import('./auli-story.js?v=6'):await import('./stories/player.js?v=5');
    if(s.dead||!showExplainer(post)||!holder.isConnected||(!full&&!s.visible))return;
    holder.append(el);
    s.player=module.mount(el,{
     post,
     autoplay:!$('#reader').classList.contains('effects-off'),
-    speed:storySpeed,
+    get speed(){return storySpeed},
     posterChapter:()=>s.chapter=posterChapter(s,post),
     details(html){
      if(s.dead||panel.open)return;
@@ -1467,7 +1570,7 @@ const viewer=(()=>{
   const intro=print.getAnimations?.().find(a=>a.playState==='running'||a.pending);
   if(intro){
    const skip=document.createElement('button');
-   skip.id='introSkip';skip.type='button';skip.textContent='Skip to poster';
+   skip.id='introSkip';skip.type='button';skip.textContent='Skip to summary';
    skip.onpointerdown=e=>e.stopPropagation();
    skip.onkeydown=e=>{if(e.key==='Enter'||e.key===' ')e.stopPropagation()};
    skip.onclick=()=>{showRecap=true;fx.skip()};

@@ -629,3 +629,16 @@ dialog.library[open]{display:flex;flex-direction:column;width:min(610px,96vw);he
 #reader.recapMode.enlarged .skiView{visibility:hidden;pointer-events:none}
 #reader.skiMode.recapMode.enlarged .readerZoom{display:flex;z-index:4}
 #reader #introSkip{position:absolute;bottom:8%;left:50%;transform:translateX(-50%);z-index:6;font-size:14px;font-weight:700;background:#0b1f34dd;border:1px solid #ffffff65;padding:0 17px}
+
+/* Use the full height between safe areas in landscape. Keep all four poster corners visible. */
+#reader.recapMode #stage>.skiView{border-radius:0}
+@media (min-aspect-ratio:13/10) and (orientation:landscape),(max-height:479px) and (orientation:landscape){
+ #reader.recapMode #stage{top:var(--inset);bottom:var(--bottom)}
+}
+@media (min-aspect-ratio:13/10) and (min-width:971px) and (min-height:551px){
+ #reader.recapMode #stage>.skiView{inset-inline:min(max(198px,17vw),max(184px,50vw - 40dvh - 64px))}
+}
+@media (orientation:portrait) and (max-aspect-ratio:13/10) and (min-aspect-ratio:27/50){
+ #reader.recapMode{--floor:54px;--roof:54px}
+ #reader.recapMode .reader-info{display:none}
+}

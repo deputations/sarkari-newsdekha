@@ -37,7 +37,6 @@ function notes(post,beats,mode){
  (mode==='bus'?'<br><a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">Nachiketa Tal image licence · CC BY-SA 4.0</a>':'')+'</small>'
 }
 export function mount(host,actions){
- const speed=actions.speed||1;
  const post=actions.post,{beats,mode,ink,accent}=story(post.id),root=host.attachShadow({mode:'open'});
  const $=s=>root.querySelector(s);
  const starts=[],tabs=[];let length=0;
@@ -52,7 +51,7 @@ export function mount(host,actions){
  <div id="controls"><button id="info">All details</button><button id="play" class="transport"></button><button class="transport" id="restart" title="Replay" aria-label="Replay">${replay}</button></div></footer></section>`;
  const photo=$('#visual'),plot=$('#illustration'),content=$('#story'),buttons=[...$('#chapters').children];
  let age=0,index=-1,visible=false,wants=actions.autoplay,last=0,rid=0,disposed=false,photoToken=0,preload,actual=null;
- const fx=(el,frames,settings)=>{if(wants&&visible&&!reduced&&el.animate)return el.animate(frames,{...settings,duration:settings.duration/speed,delay:(settings.delay||0)/speed})};
+ const fx=(el,frames,settings)=>{if(wants&&visible&&!reduced&&el.animate)return el.animate(frames,{...settings,duration:settings.duration/actions.speed,delay:(settings.delay||0)/actions.speed})};
  function displayPicture(b,i){
   const serial=++photoToken,img=preload?.dataset.pic===b.pic?preload:new Image();
   function show(){
@@ -118,7 +117,7 @@ export function mount(host,actions){
   if(!last||now-last>32){
    const elapsed=last?Math.min(.35,(now-last)/1000):0;
    last=now;
-   if(!summary.active)age+=elapsed*speed;
+   if(!summary.active)age+=elapsed*actions.speed;
    if(summary.active||age>=length){
     if(!summary.step(elapsed)){wants=false;run();return}
    }else draw()
