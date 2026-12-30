@@ -1,4 +1,4 @@
-import {story} from './scripts.js?v=5';
+import {story} from './scripts.js?v=6';
 import {illustrate} from './graphics.js?v=1';
 import credits from './credits.js?v=1';
 
@@ -31,6 +31,13 @@ const films={
  emergency:{end:33,stills:[3.6,8.8,13.9,19.8,23.6,31],notes(post,beats){
   return '<p>Ministry of Health and Family Welfare, EHS Section · Office Memorandum F. No. Z.16025/298/2026/CGHS-III/EHS · 22 December 2026</p>'+beatNotes(beats)+
   '<p><a target="_blank" rel="noopener noreferrer" href="'+esc(post.source)+'">Official notice</a></p><p><a href="cards/'+post.image+'" target="_blank" rel="noopener">Open original infographic</a></p>'
+ }},
+ ehrms:{end:39,stills:[4.8,10.4,15.4,21.15,26.6,36.6],notes(post,beats){
+  const link=(url,label)=>'<a target="_blank" rel="noopener noreferrer" href="'+esc(url)+'">'+label+'</a>';
+  return '<p>Ministry of Health and Family Welfare, EHS Section · Office Memorandum F. No. 44/69/MCTC/CGHS2022(Part1)/EHS(8407722)/I/3924959/2026 · 21 December 2026</p><p>PIB release 2355311 · 25 December 2026</p>'+beatNotes(beats)+
+  '<h4>What the memorandum expects</h4><p>Fewer delays, less paperwork, no repeat data entry, and CGHS benefits available immediately on joining service. Ministries and Departments have been asked to tell their serving employees about this facility.</p>'+
+  '<h4>Also launched on 25 December</h4><p>Cadre Management Portal for All India Services · National Capacity Building Plan Dashboard · Foundational Domain Competency Dictionary, Naipunya Kosh</p>'+
+  '<p>'+link('https://e-hrms.gov.in/home','e-HRMS 2.0')+' · '+link('https://cghs.mohfw.gov.in/','CGHS portal')+'</p><p>'+link(post.source,'Official memorandum')+' · '+link(post.second,'PIB release')+'</p><p><a href="cards/'+post.image+'" target="_blank" rel="noopener">Open original infographic</a></p>'
  }}
 };
 function notes(post,beats,mode,film){

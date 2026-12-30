@@ -74,12 +74,12 @@ export function story(id){
  shot('Action','For pensioners and future retirees','No application|announced','The rollout is phased. These dates are milestones, not deadlines for pensioners. The announcement creates no new pension entitlement.','couple','PLANNED',[],9)
  ]);
  case 'ehrms':return issue('e-HRMS 2.0','#081f41','#75deff','scan',[
- shot('Update','DoPT & MoHFW  /  December 2026','Your service|book goes digital','e-HRMS 2.0 adds an electronic service book and a route to apply for a new CGHS serving card.','file','e-HRMS 2.0'),
- shot('Reach','Platform coverage','21 lakh+|employees','The platform covers 98 ministries and departments. CGHS access depends on departmental onboarding.','ministry','98 UNITS'),
- shot('Apply','Step 01  /  e-HRMS','Check your|details','Verified service and dependant records are pre-filled for eligible serving employees.','typing','01  APPLY'),
- shot('Verify','Step 02  /  PAN','Verify in|real time','PAN identifies records for validation. The Head of Office or nodal officer checks the application before card generation.','desk','02  VERIFY'),
- shot('Card','Step 03  /  Approval','5-year validity','Subject to existing rules and salary deductions. Download through the CGHS portal, myCGHS 2.0 or e-HRMS 2.0.','doctor','03  DOWNLOAD'),
- shot('Options','Existing services continue','Another way|to apply','The existing CGHS portal stays open. The Office Memorandum says detailed procedures and manuals will follow.','file','CGHS')
+  shot('e-HRMS','','A paperless route to a new CGHS card','The CGHS portal is now linked with e-HRMS 2.0, which also has a new e-Service Book module launched on 25 December 2026. e-HRMS 2.0 covers more than 21 lakh employees in 98 Ministries and Departments.','','',[],6.2),
+  shot('Apply','','Your details are pre-filled','This is for serving Central Government employees. Start the CGHS serving card application on e-HRMS 2.0. Service and dependant details already verified by the Head of Office or e-HRMS nodal officer are filled in automatically.','','',[],5.5),
+  shot('PAN','','PAN links the two systems','The employee’s PAN is the unique identifier. It is used to check and exchange records between CGHS and e-HRMS 2.0 in real time.','','',[],5.8),
+  shot('Verify','','The office verifies','The Head of Office or e-HRMS nodal officer verifies the filled application on e-HRMS 2.0. Cards are generated after this.','','',[],5.55),
+  shot('Cards','','Cards valid for 5 years','Cards are generated for the employee and verified dependants. The 5-year validity is subject to existing guidelines and contributions being deducted from salary. Download approved cards from the CGHS portal, the myCGHS 2.0 app or the e-HRMS 2.0 portal.','','',[],7.55),
+  shot('2 routes','','The existing CGHS portal stays open','This is an additional route. You can use either one, but the e-HRMS route works only if your department has been brought onto e-HRMS 2.0. Detailed procedures and user manuals will be published on the CGHS and e-HRMS 2.0 websites.','','',[],8.4)
  ]);
  case 'chess':return issue('Civil Services Chess','#271b20','#ffd080','chess',[
  shot('Match','All India Civil Services  /  2026–27','Chess|tournament','17–25 February 2027 · Men and women compete at Thyagaraj Stadium, INA, New Delhi.','knight','17–25 FEB'),

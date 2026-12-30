@@ -532,7 +532,8 @@ const animatedIds=new Set(['emergency','portal','ehrms','chess','women','trainin
 // Custom canvas films. Each one is fetched only when its own post is opened.
 const films={
  transfers:()=>import('./stories/transfers-film.js?v=3').then(m=>m.drawTransfers),
- emergency:()=>import('./stories/emergency-film.js?v=1').then(m=>m.drawEmergency)
+ emergency:()=>import('./stories/emergency-film.js?v=1').then(m=>m.drawEmergency),
+ ehrms:()=>import('./stories/ehrms-film.js?v=1').then(m=>m.drawEhrms)
 };
 const isFilm=p=>!!p&&Object.hasOwn(films,p.id);
 const hasStory=p=>online&&animatedIds.has(p?.id);
@@ -976,7 +977,7 @@ function mountStory(holder,post,full,showRecap=false){
   s.loading=true;
   try{
    const [module,drawFilm]=await Promise.all([
-    post.id==='auli'?import('./auli-story.js?v=6'):import('./stories/player.js?v=10'),
+    post.id==='auli'?import('./auli-story.js?v=6'):import('./stories/player.js?v=11'),
     isFilm(post)?films[post.id]():null
    ]);
    if(s.dead||!showExplainer(post)||!holder.isConnected||(!full&&!s.visible))return;
