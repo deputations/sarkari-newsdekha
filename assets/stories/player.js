@@ -1,4 +1,4 @@
-import {story} from './scripts.js?v=1';
+import {story} from './scripts.js?v=2';
 import {illustrate} from './graphics.js?v=1';
 import credits from './credits.js?v=1';
 

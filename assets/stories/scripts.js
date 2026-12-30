@@ -108,7 +108,7 @@ export function story(id){
  shot('Scope','CSS section officers  /  2026','450 officers|53 cadre units','This phase asks listed officers for preferences. The memorandum does not assign new postings.','delhi','450 OFFICERS'),
  shot('Action','Submission deadline','1 January|2027','Check your name on pages 2–16 of the annexure, serial numbers 1 to 450. Submit up to three cadre unit preferences.','desk','3 CHOICES',[],10),
  shot('Groups','Officers listed by cadre group','Four groups','', 'secretariat','53 UNITS',[['Group A','18 units','128'],['Group B','13 units','91'],['Group C','13 units','85'],['Group D','9 units','146']],10),
- shot('Units','Counts of listed officers','Largest units','', 'ministry','OFFICERS',[['Defence','54'],['Home Affairs','38'],['Health & Family Welfare','26'],['Education','25'],['I&B and Revenue','23 each']],11),
+ shot('Units','Counts of listed officers','Largest units','', 'ministry','OFFICERS',[['Defence','54'],['Home Affairs','38'],['Health & Family Welfare','26'],['Education','25'],['Information & Broadcasting','25'],['Revenue','23']],11),
  shot('Submit','e-HRMS 2.0','Employee|Services','Choose Rotational Transfer in Employee Services at e-hrms.gov.in/home. See the original poster for all 53 units.','typing','e-HRMS',[],9),
  shot('Support','DoPT  /  23 December 2026','Need help?','e-HRMS support','file','SUPPORT',[['Phone','011-43025373'],['Email','support.ehrms-dopt@gov.in']])
  ]);

@@ -969,7 +969,7 @@ function mountStory(holder,post,full,showRecap=false){
   if(s.dead||s.loading||s.player)return;
   s.loading=true;
   try{
-   const module=post.id==='auli'?await import('./auli-story.js?v=6'):await import('./stories/player.js?v=5');
+   const module=post.id==='auli'?await import('./auli-story.js?v=6'):await import('./stories/player.js?v=6');
    if(s.dead||!showExplainer(post)||!holder.isConnected||(!full&&!s.visible))return;
    holder.append(el);
    s.player=module.mount(el,{
