@@ -379,13 +379,32 @@ const coverCrop={
  'df2aa43fc010':[3.1,25.1,37],   // Pension portal
  '28d8fd629f07':[55.2,14.5,40]   // Auli
 };
+function noticeDate(p){
+ // The CGHS card OM is dated 21 Dec. The second date marks the e-Service Book launch.
+ return p.id==='ehrms'&&p.issued==='21 & 25 Dec 2026'?'21 Dec 2026':p.issued?.split(' · ')[0].trim();
+}
+function noticeTime(p){
+ // Parse the displayed day explicitly. Missing or invalid issue dates sort last.
+ const label=noticeDate(p)||'';
+ const parts=label.match(/^(\d{1,2})\s+([a-z]{3,})\s+(\d{4})$/i);
+ const iso=label.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+ if(!parts&&!iso)return -Infinity;
+ const year=Number(iso?iso[1]:parts[3]),day=Number(iso?iso[3]:parts[1]);
+ const month=iso?Number(iso[2])-1:'jan feb mar apr may jun jul aug sep oct nov dec'.split(' ').indexOf(parts[2].slice(0,3).toLowerCase());
+ const value=new Date(Date.UTC(year,month,day));
+ return month>=0&&month<12&&value.getUTCDate()===day?value.getTime():-Infinity;
+}
+const noticeTimes=new Map(posts.map(p=>[p,noticeTime(p)]));
+const latestNoticeFirst=(a,b)=>noticeTimes.get(b)-noticeTimes.get(a);
+function noticeStamp(p,compact=false){
+ const issued=noticeDate(p);
+ return issued?(compact?'':'Issued ')+issued:'Posted '+date(p.date);
+}
 function storyCover(p,library){
  const crop=coverCrop[p.revision];
  const src=crop?'assets/small/'+p.revision+'.webp':'assets/stories/'+(coverPhoto[p.id]||topicPhoto[p.topic]||'desk')+'.webp';
  const viewed=library&&seenAt(p);
- // The CGHS card OM is dated 21 Dec. The second date marks the e-Service Book launch.
- const issued=p.id==='ehrms'&&p.issued==='21 & 25 Dec 2026'?'21 Dec 2026':p.issued?.split(' · ')[0];
- const stamp=issued?'Issued '+issued:'Posted '+date(p.date);
+ const stamp=noticeStamp(p);
  const reason=library?.reason;
  const frame=crop?` style="width:${10000/crop[2]}%;transform:translate(-${crop[0]}%,-${crop[1]}%)"`:'';
  return `<button type="button" class="storyCover ${library?'libItem':'side-story'}" ${library?'data-pick':'data-jump'}="${key(p)}">
@@ -415,7 +434,12 @@ function openLibrary(view='foryou',target=inner){
  <select id="libMonth" aria-label="Monthly archive by publication date"><option value="">All months</option>${months.map(m=>'<option value="'+m+'">'+monthName(m)+'</option>').join('')}</select>
  <select id="libFocus" aria-label="Priority or interest"><option value="">All posts</option><option value="must">Must read</option><option value="critical">Critical</option><option value="important">Important</option><option value="regular">Regular</option><option value="liked">Liked</option><option value="less">Not interested</option></select>
  </div><div id="monthStats"><span></span><progress max="1" value="0"></progress></div>
- <div class="libLine"><span role="status" id="libSummary"></span><select id="libSort" aria-label="Sort posters"><option value="foryou">For You</option><option value="priority">Priority first</option><option value="interest">My interests</option><option value="recent">Newest first</option><option value="old">Oldest first</option><option value="viewed">Last viewed</option></select></div>
+ <div class="libLine"><span role="status" id="libSummary"></span><select id="libSort" aria-label="Sort posters">
+  <option value="foryou">For You</option>
+  <optgroup label="Notice date"><option value="issued">Latest first</option></optgroup>
+  <optgroup label="Publication date"><option value="recent">Newest first</option><option value="old">Oldest first</option></optgroup>
+  <option value="priority">Priority first</option><option value="interest">My interests</option><option value="viewed">Last viewed</option>
+ </select></div>
  </div><div class="libList"></div>
  <div class="libFoot"><span></span><button type="button" id="clearViews">Clear history</button></div>`;
  const query=$('#libQuery'),type=$('#libTopic'),sort=$('#libSort'),box=$('.libList'),clear=$('#clearViews');
@@ -423,7 +447,7 @@ function openLibrary(view='foryou',target=inner){
  const controls=$('.libControls'),tabs=$('.libSections');
  const setTab=(id)=>{
   view=id;
-  if(id==='foryou'){section='All';sort.value='foryou'}
+  if(id==='foryou'){section='All';if(sort.value!=='issued')sort.value='foryou'}
   results();
   tabs.querySelector('[aria-pressed=true]').focus({preventScroll:true});
  };
@@ -511,15 +535,18 @@ function openLibrary(view='foryou',target=inner){
   if(sort.value==='foryou')rows=ordered(rows);
   else if(sort.value==='priority'||sort.value==='interest')rows=ordered(rows,sort.value==='interest');
   else if(sort.value==='viewed')rows.sort((a,b)=>seenAt(b)-seenAt(a));
+  else if(sort.value==='issued')rows.sort(latestNoticeFirst);
   else if(sort.value==='old')rows.sort((a,b)=>a.date.localeCompare(b.date));
   else rows.sort((a,b)=>b.date.localeCompare(a.date));
   const filterTabs=$('.libTabs');
   filterTabs.innerHTML=Object.keys(sets).map(k=>`<button aria-pressed="${section===k}" data-scope="${k}">${k} <small>${sets[k].length}</small></button>`).join('');
   filterTabs.querySelectorAll('button').forEach(b=>b.onclick=()=>{
-   section=b.dataset.scope;sort.value=section==='Seen'?'viewed':'foryou';results();
+   section=b.dataset.scope;
+   if(sort.value!=='issued')sort.value=section==='Seen'?'viewed':'foryou';
+   results();
    filterTabs.querySelector('[aria-pressed=true]').focus({preventScroll:true});
   });
-  $('#libSummary').textContent=rows.length+' poster'+(rows.length===1?'':'s');
+  $('#libSummary').textContent=rows.length+' poster'+(rows.length===1?'':'s')+(sort.value==='issued'?' · By notice date':'');
   box.innerHTML=rows.slice(0,limit).map(p=>storyCover(p,{reason:sort.value==='foryou'?why(p,scores):''})).join('')||
    '<p class="libEmpty">'+(words.length||type.value||focus.value||month.value?'No matches. Try another topic or search.':section==='Seen'?'Posters you view will appear here.':section==='Saved'?'Bookmark a poster to find it here.':'You’re all caught up. Choose Seen to revisit a poster.')+'</p>';
   box.querySelectorAll('[data-pick]').forEach(b=>b.onclick=()=>{
@@ -613,7 +640,24 @@ function eventCard({day,name,type,p},full=false){
  const d=day.split('-');return `<button data-jump="${key(p)}" class="when"><span class="date">${d[2]}<small>${date(day).split(' ')[1].toUpperCase()}</small></span><span><strong>${esc(name)}</strong><span class="tiny">${esc(type)}${full?' · '+d[0]:''}${isCutoff({type})?' · '+countdown({day}):''}</span></span>${full?icon('arrow'):''}</button>`;
 }
 updateAlert();
-let feedOrder=ordered(posts);
+const sortControl=document.createElement('label');
+sortControl.className='feedSort';
+sortControl.innerHTML=`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h11M3 10h8M3 15h5M18 5v14m-4-4 4 4 4-4"/></svg>
+ <span aria-hidden="true">Sort</span>
+ <select id="feedSort" aria-label="Sort feed">
+  <option value="foryou">For You</option>
+  <option value="issued">Notice date · Latest first</option>
+ </select>`;
+$('#choose-topic').after(sortControl);
+const feedSort=$('#feedSort');
+const byNotice=()=>feedSort.value==='issued';
+const sortedFeed=()=>byNotice()?posts.slice().sort(latestNoticeFirst):ordered(posts);
+let feedOrder=sortedFeed();
+feedSort.onchange=()=>{
+ feedOrder=sortedFeed();
+ render();
+ window.scrollTo(0,0);
+};
 function stories(exclude){
  if(phone.matches){$('#stories').replaceChildren();return}
  const list=feedOrder.filter(p=>p.id!==exclude).slice(0,3);
@@ -1140,7 +1184,7 @@ function item(p,i){
  const badge=(dueLabel(p)||labelPriority(p))+'<span class="readFlag" data-seen="'+key(p)+'"></span>';
  if(mode==='grid')return `<button class="tile" aria-label="${esc(p.title)}" data-jump="${key(p)}">${imageTag(p,i)}${badge}<strong>${esc(p.title)}</strong></button>`;
  return `<article class="post" data-id="${key(p)}" aria-label="${esc(p.title)}" style="${tint(p)}">
- <div class="cardhead"><button class="identity" data-filter="${esc(p.topic)}"><span class="round">${icon(topic(p.topic)[0])}</span><span style="text-align:left"><b>${esc(p.topic)}</b><span class="tiny">${esc(p.issuer)} · ${date(p.date)}</span></span></button>
+ <div class="cardhead"><button class="identity" data-filter="${esc(p.topic)}"><span class="round">${icon(topic(p.topic)[0])}</span><span style="text-align:left"><b>${esc(p.topic)}</b><span class="tiny">${esc(p.issuer)} · ${page==='Feed'&&byNotice()?esc(noticeStamp(p,phone.matches)):date(p.date)}</span></span></button>
  <span class="cardFlags">${badge}</span><span class="position" aria-label="Post ${i+1} of ${visible.length}">${i+1} / ${visible.length}</span>${act('more','more','Post options')}</div>
  ${hasStory(p)?`<div class="poster skiCard" data-op="zoom">${imageTag(p,i)}</div>`:`<button class="poster" data-op="zoom" title="Open full-size infographic" aria-label="Enlarge ${esc(p.title)}">${imageTag(p,i)}</button>`}
  <div class="actionline"><div class="actions">${act('like','heart','Like','heart')}${act('share','share','Share post')}${act('save','save','Save','save')}${act('zoom','expand','Full screen')}</div>
@@ -1160,8 +1204,14 @@ function render(anchor=''){
  cancelTap();
  mode=chosenView();
  const cal=page==='Calendar',terms=search.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
- visible=(page==='Feed'&&!terms.length&&!filter?feedOrder:posts).filter(p=>(!groups[page]||groups[page].has(key(p)))&&(!filter||filter===p.topic)&&terms.every(t=>[p.title,p.issuer,p.topic,p.caption,p.more,p.issued,date(p.date),JSON.stringify(p.events),p.id==='women'?JSON.stringify(sports):''].join(' ').toLowerCase().includes(t)));
- $('#title').textContent=terms.length?'Search results':(filter|| (page==='Feed'?'For You':page));
+ const source=page==='Feed'&&(byNotice()||(!terms.length&&!filter))?feedOrder:posts;
+ visible=source.filter(p=>(!groups[page]||groups[page].has(key(p)))&&(!filter||filter===p.topic)&&terms.every(t=>[p.title,p.issuer,p.topic,p.caption,p.more,p.issued,date(p.date),JSON.stringify(p.events),p.id==='women'?JSON.stringify(sports):''].join(' ').toLowerCase().includes(t)));
+ const feedTitle=byNotice()?'Latest':'For You';
+ sortControl.hidden=page!=='Feed';
+ sortControl.classList.toggle('active',byNotice());
+ sortControl.querySelector('span').textContent=byNotice()?'Notice date':'Sort';
+ sortControl.title=byNotice()?'Notice date · Latest first':'Sort feed';
+ $('#title').textContent=terms.length?'Search results':(filter|| (page==='Feed'?feedTitle:page));
  browseNav();
  all('[data-mode]').forEach(b=>{let yes=b.dataset.mode===mode;b.classList.toggle('active',yes);b.setAttribute('aria-pressed',yes)});
  if($('#feedReading'))$('#feedReading').hidden=cal;
@@ -1173,7 +1223,7 @@ function render(anchor=''){
  const choose=$('#choose-topic');
  choose.hidden=!swiping||page!=='Feed';
  document.body.classList.toggle('topic-picker',!choose.hidden);
- choose.querySelector('span').textContent=filter||'For You';
+ choose.querySelector('span').textContent=filter||feedTitle;
  choose.setAttribute('aria-label','Topics: '+(filter||'All news'));
  feeds.tabIndex=swiping?0:-1;
  feeds.className=!cal&&mode==='grid'&&visible.length?'grid':'';
@@ -1193,7 +1243,7 @@ function render(anchor=''){
  if(swiping&&search.value==='')window.scrollTo(0,0);
 }
 function change(next,f=''){
- if(next==='Feed'&&!f)feedOrder=ordered(posts);
+ if(next==='Feed'&&!f)feedOrder=sortedFeed();
  if(phone.matches&&next==='Feed'&&mobileMode==='grid'&&!f&&page!=='Feed')mobileMode=lastList;
  page=next;filter=f;search.value='';document.body.classList.remove('searching');$('#find').innerHTML=icon('search');$('#find').setAttribute('aria-label','Search');render();window.scrollTo(0,0);
 }
@@ -1383,7 +1433,7 @@ function findNews(){
 $('#find').onclick=findNews;
 search.oninput=()=>{page='Feed';filter='';render();window.scrollTo(0,0)};
 document.onkeydown=e=>{
- if(panel.open||viewer.isOpen())return;
+ if(panel.open||viewer.isOpen()||e.target===feedSort)return;
  if(browsePage){
   if(e.key==='Escape')returnFromBrowse();
   if(e.key==='/'&&e.target!==$('#libQuery')&&!e.metaKey&&!e.ctrlKey&&!e.altKey){e.preventDefault();$('#libQuery').focus()}
