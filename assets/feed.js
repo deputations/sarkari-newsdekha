@@ -1139,6 +1139,7 @@ function mountStory(holder,post,full,showRecap=false){
    });
    if(full){
     $('#reader').classList.add('skiMode');
+    if(isFilm(post))viewer.loadNearby();
    }
    addAutoSwitch(s);
    el.classList.add('loaded');
@@ -1148,7 +1149,7 @@ function mountStory(holder,post,full,showRecap=false){
   }catch(err){
    if(s.dead)return;
    unmountStory(s);
-   if(full){viewer.notify('Explainer unavailable. Showing the poster.');viewer.resumeBackground()}
+   if(full){viewer.notify('Explainer unavailable. Showing the poster.');viewer.resumeBackground();viewer.loadNearby()}
   }finally{s.loading=false}
  }
  if(full)load();
@@ -1845,7 +1846,12 @@ const viewer=(()=>{
   $('.swipehint').textContent='← Not interested   ·   ↕ Posters   ·   Like →';
   button('#rSave',saved?'Remove from Saved':'Save',saved);
   button('#rLike',liked?'Remove from Liked':'Like',liked);
-  preload=isFilm(story)?[]:[list[index-1],list[index+1]].filter(Boolean).map(p=>{
+  // A film gets the connection first. mountStory calls loadNearby once it is ready.
+  if(!isFilm(story))loadNearby();
+ }
+ function loadNearby(){
+  if(!dlg.open)return;
+  preload=[list[index+1],list[index-1]].filter(Boolean).map(p=>{
    const img=new Image();img.decoding='async';img.fetchPriority='low';img.src=displayImage(p);return img;
   });
  }
@@ -1891,12 +1897,13 @@ const viewer=(()=>{
    }
   }
  }
- function makePhoto(story){
+ function makePhoto(story,src=isFilm(story)?image(story):displayImage(story)){
   const img=new Image();img.alt=story.imageAlt||story.title;img.draggable=false;img.decoding='async';img.fetchPriority='high';
-  img.src=isFilm(story)?image(story):displayImage(story);return img;
+  img.src=src;return img;
  }
  async function loadPhoto(story){
-  const img=makePhoto(story);
+  // Same address as loadNearby, so a move uses the image that is already here.
+  const img=makePhoto(story,displayImage(story));
   try{await img.decode()}catch{
    if(img.getAttribute('src')!==image(story)){img.src=image(story);await img.decode()}
    else if(!img.naturalWidth)throw Error('Image unavailable');
@@ -2107,7 +2114,7 @@ const viewer=(()=>{
  new ResizeObserver(fit).observe(stage);
  window.addEventListener('resize',fit);
  panel.addEventListener('close',()=>{if(dlg.open)fit()});
- return {start,isOpen:()=>dlg.open,exit,notify:message,resumeBackground:fx.wake,zoomPoster:()=>setZoom(1.65),
+ return {start,isOpen:()=>dlg.open,exit,notify:message,resumeBackground:fx.wake,loadNearby,zoomPoster:()=>setZoom(1.65),
  advance(s){
   if(!showExplainer(current())||s!==readerPlayer||!dlg.open||!dlg.classList.contains('recapMode'))return 'stop';
   if(travelling||swipe||pointers.size||zoom>1||performance.now()<wheelUntil)return 'wait';
