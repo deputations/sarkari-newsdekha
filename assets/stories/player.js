@@ -113,6 +113,11 @@ export function mount(host,actions){
   const dpr=Math.min(quality,window.devicePixelRatio||1),toggle=$('#autoNext');
   const w=r.width,h=r.height;
   area={w,h,top:Math.ceil(header.bottom-r.top)+8,bottom:Math.floor(Math.min(footer.top,toggle?.offsetWidth?toggle.getBoundingClientRect().top:footer.top)-r.top)-10};
+  // Keep the actor and labels inside the art-directed portrait composition.
+  if(host.classList.contains('immersive')&&film){
+   const extra=Math.max(0,(area.bottom-area.top-w*1.44)/2);
+   area.top+=extra;area.bottom-=extra;
+  }
   const pw=Math.round(w*dpr),ph=Math.round(h*dpr);
   if(plot.width!==pw||plot.height!==ph){plot.width=pw;plot.height=ph}
  }
@@ -143,6 +148,7 @@ export function mount(host,actions){
   fx($('#cue'),[{opacity:0,transform:'translateX(20px)'},{opacity:1,transform:'none'}],{duration:570});
  }
  function draw(){
+  actions.timeline?.(age,length);
   let i=starts.length-1;while(i>0&&starts[i]>age)i--;
   if(film){
    if(index!==i){index=i;content.removeAttribute('aria-label');content.setAttribute('role','status');content.setAttribute('aria-live','polite');content.textContent=beats[i].title+'. '+beats[i].body}
@@ -206,6 +212,14 @@ export function mount(host,actions){
  document.fonts.ready.then(()=>{if(!disposed)layout()});
  visible=true;draw();visible=false;run();
  return {
+  get playing(){return wants},
+  get manual(){return !!film&&reduced},
+  step(delta){go(Math.min(beats.length-1,Math.max(0,index+Math.sign(delta))))},
+  seek(t){
+   if(t>=length){summary.jump(false);return}
+   if(summary.active)summary.leave();
+   age=Math.max(0,t);last=0;if(film)resetSample();draw();
+  },
   visible(v){
    if(visible!==v){
     visible=v;

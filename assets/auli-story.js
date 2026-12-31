@@ -273,6 +273,7 @@ function chapter(n,day){
  return title('After completing the programme','Claim within<br><b>15 days.</b>')+'<p>Submit your receipts, tickets, completion certificate, office ID, leave order and bank details to CCSCSB.</p><div class="cta"><button data-details>Full checklist</button><a href="https://www.yhaindia.org/all-programs" target="_blank" rel="noopener">YHAI website ↗</a></div><p class="eligible">DoPT · CCSCSB &nbsp; / &nbsp; 16 Oct 2026 · Programme 7</p>';
 }
 function update(){
+ actions.timeline?.(age,timings.at(-1));
  const n=timings.filter(d=>d<=age).length-1,delta=age-timings[n],day=n===1?min(5,Math.floor(delta/4)):n===4&&delta>=7?1:0;
  const id=n+'-'+day;
  if(id!==stamp){
@@ -341,6 +342,12 @@ document.addEventListener('visibilitychange',run);
 setPlay(false);refit();
 document.fonts.ready.then(refit);
 return {
+ get playing(){return wantsPlay},
+ seek(t){
+  if(t>=timings.at(-1)){summary.jump(false);return}
+  if(summary.active)summary.leave();
+  age=Math.max(0,t);last=0;needsPaint=true;update();paint(age);
+ },
  visible(value){if(visible!==value){visible=value;run()}},
  motion(value){wantsPlay=value;run()},
  dispose(){

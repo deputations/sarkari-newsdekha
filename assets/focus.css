@@ -1,0 +1,105 @@
+/* Full-screen trial. Desktop and touch share the same video surface. */
+#reader.cinema{
+ --safe-l:max(16px,env(safe-area-inset-left));--safe-r:max(16px,env(safe-area-inset-right));
+ --cap:calc(clamp(65px,9vh,88px) + env(safe-area-inset-top));
+ --belt:calc(clamp(72px,9vh,90px) + env(safe-area-inset-bottom));
+ --rim-x:clamp(18px,2.6vw,54px);background:#061526;isolation:isolate;
+}
+#reader.cinema :is(.atmosphere,.dust,.filaments,.reader-brand,.reader-info,.readerActions,#readerHelp,#readerReading,#motionToggle,#browseReader,#dueReader,.readerZoom,#introSkip){display:none!important}
+#reader.cinema #stage,#reader.cinema #stage>.skiView{
+ inset:0;position:absolute;width:100%;height:100%;border-radius:0;box-shadow:none;overflow:hidden
+}
+#reader.cinema #stage{z-index:1;touch-action:none}
+#reader.cinema #print{align-self:center;justify-self:center}
+#reader.cinema::before,#reader.cinema::after{
+ content:"";position:absolute;pointer-events:none;z-index:2;left:0;right:0;height:var(--cap);
+ top:0;background:linear-gradient(180deg,#020c1bc7,#03112780 55%,transparent);
+}
+#reader.cinema::after{
+ top:auto;bottom:0;height:calc(var(--belt) + 14px);
+ background:linear-gradient(0deg,#020c1bdb,#03112787 61%,transparent);
+ transition:opacity .3s
+}
+#noticeRef{
+ position:absolute;z-index:3;left:max(var(--rim-x),var(--safe-l));right:calc(var(--rim-x) + var(--safe-r) + 42px);
+ top:env(safe-area-inset-top);height:calc(var(--cap) - env(safe-area-inset-top));
+ display:flex;align-items:center;gap:16px;color:white;text-align:left;line-height:1.2;
+ font-size:clamp(15px,1.25vw,22px);font-weight:600;pointer-events:none;text-shadow:0 1px 5px #000b
+}
+#noticeRef strong{font-size:clamp(19px,1.6vw,27px);letter-spacing:-.025em;white-space:nowrap}
+#noticeRef span{border-left:1px solid #ffffff70;padding-left:16px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;color:#ccede9}
+#reader.cinema #exitReader{
+ z-index:4;font-size:0;padding:0;gap:0;background:#04101e38;border:0;width:42px;height:42px;min-width:42px;min-height:42px;
+ top:calc((var(--cap) + env(safe-area-inset-top))/2);transform:translateY(-50%);
+ right:max(var(--safe-r),var(--rim-x));border-radius:50%;
+}
+#reader.cinema #exitReader svg{height:23px;width:23px;stroke-width:2}
+#reader.cinema #filmBar{
+ position:absolute;z-index:4;left:max(var(--rim-x), var(--safe-l));right:max(var(--rim-x),var(--safe-r));
+ bottom:env(safe-area-inset-bottom);height:calc(var(--belt) - env(safe-area-inset-bottom));
+ display:flex;align-items:center;gap:18px;padding-top:8px;transition:opacity .28s;
+}
+#filmSocial,#filmOptions,#transport{display:flex;align-items:center;gap:clamp(3px,.85vw,18px)}
+#filmSocial{margin-left:auto}
+#filmOptions{gap:6px}
+#reader.cinema #filmBar button{
+ position:static;transform:none;padding:0;display:grid;place-items:center;margin:0;border:0;border-radius:50%;
+ background:none;box-shadow:none;backdrop-filter:none;width:44px;height:44px;min-width:0;min-height:0;
+ color:white;font:700 15px DM,Arial,sans-serif;filter:drop-shadow(0 1px 3px #0007)
+}
+#reader.cinema #filmBar button svg{transform:none;translate:none;width:24px;height:24px;stroke-width:1.8}
+#reader.cinema #filmBar #filmPlay svg{width:26px;height:26px}
+#reader.cinema #filmBar #filmRate{width:57px;border-radius:6px}
+#reader.cinema #filmBar #filmRate.boost{color:#9ef5dc}
+#reader.cinema #filmBar button:disabled{opacity:.36}
+#reader.cinema #filmBar button:not(:disabled):hover,#reader.cinema #exitReader:hover{background:#ffffff26}
+#reader.cinema #filmBar button:focus-visible,#reader.cinema #filmTime:focus-visible{outline:2px solid #9fe5e8}
+#reader.cinema #filmBar button[aria-pressed=true]{color:#9bf6e1}
+#reader.cinema #filmBar #rLike[aria-pressed=true]{color:#ff6086}
+#reader.cinema #filmBar button[aria-pressed=true] svg{fill:currentColor;color:inherit}
+#filmTime{
+ --played:0%;position:absolute;top:0;left:0;right:0;width:100%;height:20px;margin:0;padding:0;
+ appearance:none;cursor:pointer;touch-action:none;accent-color:#a0f4df;
+ background:linear-gradient(to right,#9bf1db var(--played),#ffffff57 var(--played)) center/100% 3px no-repeat
+}
+#filmTime::-webkit-slider-thumb{appearance:none;width:9px;height:9px;border-radius:50%;background:white}
+#filmTime::-moz-range-thumb{width:9px;height:9px;border:0;background:white;border-radius:50%}
+#reader.cinema #readerMsg{bottom:calc(var(--belt) + 4%);font-weight:700}
+#reader.cinema #reactionNotice{bottom:calc(var(--belt) + 10px)}
+#reader.cinema.noTimeline #filmBar :is(#filmTime,#filmRate,#jumpBack,#jumpAhead),
+#reader.cinema:is(.recapMode,.stillOnly) #filmBar #filmOptions,
+#reader.cinema.stillOnly #filmBar #filmPlay{display:none}
+#reader.cinema.enlarged #filmBar{display:none}
+@media(hover:hover) and (pointer:fine){
+ #reader.cinema.quiet #filmBar:not(:focus-within),#reader.cinema.quiet::after{opacity:0;pointer-events:none}
+ #reader.cinema.quiet #filmBar:has(:focus:not(:focus-visible)){opacity:0;pointer-events:none}
+}
+@media(max-width:740px),(max-height:520px){
+ #reader.cinema{--rim-x:14px;--safe-l:max(12px,env(safe-area-inset-left));--safe-r:max(12px,env(safe-area-inset-right));
+ --cap:calc(70px + env(safe-area-inset-top));--belt:calc(64px + env(safe-area-inset-bottom))}
+ #noticeRef{flex-direction:column;align-items:flex-start;justify-content:center;gap:3px;font-size:12px;line-height:1.22;right:calc(50px + var(--safe-r))}
+ #noticeRef strong{font-size:18px}
+ #noticeRef span{border:0;padding:0}
+ #reader.cinema #filmBar{justify-content:space-between;gap:2px;padding-top:9px}
+ #reader.cinema #filmBar button{width:40px;height:43px}
+ #reader.cinema #filmBar button svg{width:21px;height:21px}
+ #reader.cinema #filmBar #filmRate{width:48px;font-size:13px}
+ #filmSocial,#filmOptions,#transport{gap:0}
+ #filmSocial{margin-left:0}
+ #reader.cinema #filmBar :is(#jumpBack,#jumpAhead){display:none}
+}
+@media(max-width:365px){
+ #reader.cinema #filmBar button{width:35px}
+ #reader.cinema #filmBar #filmRate{width:43px}
+ #noticeRef{font-size:11px}
+}
+@media(max-height:520px) and (orientation:landscape){
+ #reader.cinema{--cap:calc(48px + env(safe-area-inset-top));--belt:calc(52px + env(safe-area-inset-bottom))}
+ #noticeRef{flex-direction:row;align-items:center;justify-content:flex-start;gap:12px}
+ #noticeRef strong{font-size:16px}
+}
+#noticeRef span{text-wrap:balance}
+@media(max-width:740px) and (orientation:portrait){
+ #reader.cinema.longRef{--cap:calc(86px + env(safe-area-inset-top))}
+ #reader.cinema.longRef #noticeRef{gap:4px}
+}
