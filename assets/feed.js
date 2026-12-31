@@ -296,7 +296,7 @@ function checkDate(){
  if(panel.open&&panel.classList.contains('library'))$('#libQuery').dispatchEvent(new Event('input'));
 }
 function updateReaderDate(p){
- $('#storyDate').innerHTML=(dueLabel(p)||labelPriority(p))+esc(p.issuer+' · '+date(p.date));
+ $('#storyDate').innerHTML=(dueLabel(p)||labelPriority(p))+esc(noticeStamp(p));
 }
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkDate()});
 setInterval(checkDate,60000);
@@ -778,6 +778,8 @@ for(const type of ['pointerup','pointercancel'])document.addEventListener(type,e
 },true);
 window.addEventListener('blur',()=>heldPointers.clear());
 function refreshSwitches(){
+ const auto=$('#recapAuto');
+ if(auto)auto.setAttribute('aria-checked',String(autoNext));
  for(const s of [...feedPlayers,readerPlayer]){
   if(s?.chapter)s.chapter.refresh();
   const toggle=s?.el.shadowRoot?.querySelector('#autoNext');
@@ -1026,7 +1028,7 @@ function posterChapter(s,post){
  :host(.immersive) :is(header,footer) *{visibility:hidden!important}
  :host(.immersive) #source{display:none}
  :host(.immersive.recapping) #summary{
-  display:block;inset:var(--cap) 0 var(--belt)!important;width:auto!important;height:auto!important;
+  display:block;inset:var(--sheet-top,var(--cap)) var(--sheet-side,0px) calc(var(--belt) + var(--sheet-extra,0px))!important;width:auto!important;height:auto!important;
   background:#051221
  }
  :host(.immersive.recapping) :is(#edition,#app){background:#051221;min-height:0}
@@ -1061,6 +1063,12 @@ function posterChapter(s,post){
   if(!active)return;
   const label=last()?'End of list':complete?'Complete':!autoNext?'Auto-next off':!playing?'Paused':'Next in '+Math.max(1,Math.ceil(duration-elapsed))+'s';
   if(counter.textContent!==label)counter.textContent=label;
+  if(s.full){
+   const status=$('#recapStatus');
+   const adjustable=autoNext&&!summariesOnly&&!last()&&!complete;
+   const description=adjustable?(playing?label+' · Pause':'Resume auto-next'):label;
+   if(status.textContent!==description){status.textContent=description;status.disabled=!adjustable}
+  }
   const value=String(Math.min(1,elapsed/duration));
   tab.style.setProperty('--played',value);tab.style.setProperty('--progress',value);
  }
@@ -1182,7 +1190,7 @@ function mountStory(holder,post,full,showRecap=false){
   }catch(err){
    if(s.dead)return;
    unmountStory(s);
-   if(full){viewer.notify('Explainer unavailable. Showing the poster.');viewer.resumeBackground();viewer.loadNearby()}
+   if(full){$('#reader').classList.add('recapMode');viewer.notify('Explainer unavailable. Showing the poster.');viewer.resumeBackground();viewer.loadNearby()}
   }finally{s.loading=false}
  }
  if(full)load();
@@ -1831,10 +1839,7 @@ const viewer=(()=>{
  const cover=$('meta[name="theme-color"]');
  // In focus mode keep the film itself free of background effects.
  const fx={open(){},close(){},size(){},wake(){},skip(){},replay(){},enabled:()=>!reduce.matches};
- $('.reader-brand').onclick=()=>{if(!travelling&&zoom===1){
-  const restart=dlg.matches('.skiMode,.recapMode');if(restart)closeStory();
-  fx.replay();if(restart)openStory();resumeViewing()
- }};
+
   // A reference belongs to the issuing body. The feed's numeric post ID is unrelated.
  const tourRef='CCSCSB · Circular 125/1/2023-24-CCSCSB';
  const references={
@@ -1871,6 +1876,59 @@ const viewer=(()=>{
  transport.prepend($('#previous'));$('#filmRate').before($('#next'));
  $('#previous').innerHTML=svg('prev');$('#next').innerHTML=svg('next');
  $('#filmSocial').append($('#rLike'),$('#rShare'),$('#rSave'));
+ // The information rails reuse the reader actions and are only exposed on a summary.
+ const recapLeft=document.createElement('aside'),recapRight=document.createElement('aside');
+ recapLeft.id='recapLeft';recapRight.id='recapRight';
+ recapLeft.setAttribute('aria-label','Browse and story position');
+ recapRight.setAttribute('aria-label','Notice and reading options');
+ const brand=$('.reader-brand'),info=$('.reader-info'),zoomTools=$('.readerZoom');
+ const reading=$('#readerReading'),more=$('#rMore'),details=$('#rDetails');
+ const refLine=document.createElement('div');
+ refLine.id='recapReference';info.append(refLine);
+ const auto=document.createElement('button');
+ auto.id='recapAuto';auto.type='button';auto.className='readingSwitch';
+ auto.setAttribute('role','switch');auto.setAttribute('aria-label','Auto-next');
+ auto.innerHTML='<span>Auto-next</span><i aria-hidden="true"></i>';
+ auto.onclick=()=>readerPlayer?.el.shadowRoot?.querySelector('#autoNext')?.click();
+ const status=document.createElement('button');
+ status.id='recapStatus';status.type='button';
+ status.onclick=()=>{
+  const s=readerPlayer;
+  if(!s?.chapter?.active||!autoNext||summariesOnly||s.chapter.complete)return;
+  const play=!s.player.playing;
+  if(!play)s.chapter.hold();
+  s.player.motion(play);
+ };
+ const sourceLink=document.createElement('a');
+ sourceLink.id='notificationPDF';sourceLink.target='_blank';sourceLink.rel='noopener noreferrer';
+ sourceLink.onclick=()=>readerPlayer?.chapter?.jump(false);
+ const storyName=document.createElement('h2');storyName.id='summaryTitle';
+ brand.title='Replay explainer';brand.setAttribute('aria-label','Replay explainer');
+ brand.onclick=()=>{if(!travelling&&readerPlayer?.chapter?.active)playPause()};
+ recapLeft.append(brand,$('#browseReader'),$('#dueReader'),info);
+ recapRight.append(storyName,sourceLink,details,more,zoomTools);
+ if(reading)recapRight.append(reading);
+ recapRight.append(auto,status);
+ dlg.append(recapLeft,recapRight);
+
+ // Only link verified notice documents. A poster PDF is a different publication.
+ const tourPage={'uttarkashi-harsil':5,auli:6,'sikkim-gangtok':7};
+ function setSummarySource(story){
+  storyName.textContent=story.title;
+  refLine.textContent=references[story.id]||story.issuer;
+  sourceLink.removeAttribute('href');sourceLink.hidden=true;
+  if(story.id==='transfers')return; // The signed annexure contains private officer data.
+  let url=story.source,label='View Notification PDF';
+  if(tourPage[story.id])url='assets/notices/adventure-sports.pdf#page='+tourPage[story.id];
+  else if(story.id==='training'){
+   url='assets/notices/training-calendar.pdf';label='View Training Calendar PDF';
+  }else if(story.id==='portal')label='View PIB release';
+  else if(!url||!(/\.pdf(?:$|[?#])/i.test(url)||url.includes('/PublicFileDownload/')))return;
+  if(!url)return;
+  sourceLink.innerHTML=icon('doc')+'<span>'+esc(label)+'</span>'+icon('out');
+  sourceLink.href=url;sourceLink.hidden=false;
+ }
+
  let hideBar,fast=0,observePlayer=null,activeTime=0,runTime=0;
  let guideTimer,guideShown=false,lastPart=-1,partButtons=[],partData=[];
  const guideKey='snd-reader-guide-1';
@@ -2051,7 +2109,8 @@ const viewer=(()=>{
  }
  function openStory(showRecap=false){
   closeStory();
-  if(!dlg.open||!showExplainer(current()))return;
+  if(!dlg.open)return;
+  if(!showExplainer(current())){dlg.classList.add('recapMode');return}
   const token=storyToken;
   dlg.classList.add('skiPending');
   const ready=()=>{
@@ -2095,6 +2154,7 @@ const viewer=(()=>{
  }
  function refresh(){
   const story=current();
+  setSummarySource(story);
   ref.querySelector('strong').textContent=noticeDate(story)||date(story.date);
   const reference=references[story.id]||story.issuer;
   dlg.classList.toggle('longRef',reference.length>48);
@@ -2355,6 +2415,8 @@ const viewer=(()=>{
  dlg.addEventListener('wheel',e=>{
   if(!panel.open)showBar();
   if(e.ctrlKey||e.metaKey||panel.open)return;
+  const rail=e.target.closest('#recapLeft,#recapRight');
+  if(rail&&rail.scrollHeight>rail.clientHeight)return;
   e.preventDefault();
   const delta=(Math.abs(e.deltaX)>Math.abs(e.deltaY)?e.deltaX:e.deltaY)*(e.deltaMode===1?16:e.deltaMode===2?stage.clientHeight:1);
   const now=performance.now();
@@ -2385,7 +2447,7 @@ const viewer=(()=>{
  });
  dlg.addEventListener('cancel',e=>{e.preventDefault();exit()});
  dlg.addEventListener('click',e=>{
-  if(travelling&&e.target.closest('.readerActions'))e.stopImmediatePropagation();
+  if(travelling&&e.target.closest('#recapLeft,#recapRight,#filmBar'))e.stopImmediatePropagation();
  },true);
  dlg.addEventListener('click',e=>e.stopPropagation());
 
