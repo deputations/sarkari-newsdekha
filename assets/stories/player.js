@@ -212,6 +212,7 @@ export function mount(host,actions){
  document.fonts.ready.then(()=>{if(!disposed)layout()});
  visible=true;draw();visible=false;run();
  return {
+  chapters:tabs.map(({title,at})=>({title,at})),
   get playing(){return wants},
   get manual(){return !!film&&reduced},
   step(delta){go(Math.min(beats.length-1,Math.max(0,index+Math.sign(delta))))},

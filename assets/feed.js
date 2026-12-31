@@ -351,9 +351,17 @@ function applyChoice(p,kind,force=true){
   sets.forEach((s,i)=>before[i]?s.add(id):s.delete(id));commit();
  });
 }
-function swipeChoice(x,y,width){
- if(Math.abs(x)<Math.max(52,Math.min(100,width*.18))||Math.abs(x)<Math.abs(y)*1.45)return '';
- return x>0?'Liked':'Less';
+// Resolve the whole stroke once, using the finger's direction on the screen.
+// A small gap between directions keeps a drifting swipe from changing preferences.
+function swipeAction(x,y,width){
+ const ax=Math.abs(x),ay=Math.abs(y);
+ if(Math.max(ax,ay)<Math.max(30,Math.min(55,width*.09)))return '';
+ if(ax>=ay*2)return x<0?'previous':'next';
+ if(ay>=ax*2)return y<0?'next':'previous';
+ if(y<0&&Math.min(ax,ay)>=32&&Math.max(ax,ay)<=Math.min(ax,ay)*1.78){
+  return x<0?'Less':'Liked';
+ }
+ return '';
 }
 function reactionEffect(el,kind){
  if(!el?.animate||matchMedia('(prefers-reduced-motion: reduce)').matches||$('#reader').classList.contains('effects-off'))return;
@@ -1123,7 +1131,8 @@ function syncPlayers(){
   if(!s?.player)continue;
   // Returning to an inline story after a one-off replay should show its poster again.
   if(summariesOnly&&!s.full&&s.active&&s!==focused&&!s.chapter.active)s.chapter.jump(false);
-  s.active=!document.hidden&&!panel.open&&s.visible&&s===focused&&s.el.isConnected;
+  s.active=!document.hidden&&!panel.open&&s.visible&&s===focused&&s.el.isConnected&&
+   !(s.full&&$('#reader').classList.contains('teaching'));
   s.player.visible(s.active);
  }
 }
@@ -1141,7 +1150,7 @@ function mountStory(holder,post,full,showRecap=false){
   s.loading=true;
   try{
    const [module,drawFilm]=await Promise.all([
-    post.id==='auli'?import('./auli-story.js?v=7'):import('./stories/player.js?v=12'),
+    post.id==='auli'?import('./auli-story.js?v=8'):import('./stories/player.js?v=13'),
     isFilm(post)?films[post.id]():null
    ]);
    if(s.dead||!showExplainer(post)||!holder.isConnected||(!full&&!s.visible))return;
@@ -1320,7 +1329,7 @@ function openPanel(p,type){
    title='Share this post';
    html='<p>'+esc(p.title)+'</p><a class="posterURL" href="'+publicLink+'">'+publicLink+'</a>'+option('copy','link',copyLabel)+(navigator.share?option('native','share','Share via…'):'')+ext('https://wa.me/?text='+encodeURIComponent(p.title+'\n'+publicLink),'wa','Share on WhatsApp')+download;
   }else{
-   title='Post options';html='<p class="gestureNotes">On touchscreens, swipe right to like or left for less of a topic. Hold to save. Swipe up or down to change posters.</p>'+option('interest','heart',groups.Liked.has(key(p))?'Remove like':'Interested · Like')+option('less','minus',less.has(key(p))?'Undo not interested':'Not interested')+update+option('copy','link',copyLabel)+download+source+option('read','doc','Read story details');
+   title='Post options';html='<p class="gestureNotes">Swipe left for the previous story or right for the next. Swipe diagonally up-left for Not interested or up-right to Like. Double-tap to Like, or hold to save. Vertical scrolling still works.</p>'+option('interest','heart',groups.Liked.has(key(p))?'Remove like':'Interested · Like')+option('less','minus',less.has(key(p))?'Undo not interested':'Not interested')+update+option('copy','link',copyLabel)+download+source+option('read','doc','Read story details');
   }
   html='<div class="dialogbody">'+html+'</div>';
  panel.className='';
@@ -1385,16 +1394,33 @@ feeds.addEventListener('pointerdown',e=>{
 });
 feeds.addEventListener('pointermove',e=>{
  if(!touchFeed||e.pointerId!==touchFeed.id)return;
- if(Math.hypot(e.clientX-touchFeed.x,e.clientY-touchFeed.y)>10)clearTimeout(feedHold);
+ if(Math.hypot(e.clientX-touchFeed.x,e.clientY-touchFeed.y)>10){clearTimeout(feedHold);cancelTap()}
 });
+// Keep native vertical scrolling. Reserve intentional diagonal strokes on the
+// poster before the browser takes over the gesture and cancels its pointer.
+feeds.addEventListener('touchmove',e=>{
+ if(!touchFeed||e.touches.length!==1||!e.cancelable)return;
+ const x=Math.abs(e.touches[0].clientX-touchFeed.x),y=Math.abs(e.touches[0].clientY-touchFeed.y);
+ if(x>y*.5)e.preventDefault();
+},{passive:false});
 feeds.addEventListener('pointercancel',dropTouch);
 feeds.addEventListener('pointerup',e=>{
  if(feedHeld){feedHeld=false;preventTapUntil=performance.now()+500}
  const t=touchFeed;dropTouch();if(!t||e.pointerId!==t.id)return;
- const choice=swipeChoice(e.clientX-t.x,e.clientY-t.y,t.poster.clientWidth);
- if(!choice)return;
+ const x=e.clientX-t.x,y=e.clientY-t.y;
+ if(Math.hypot(x,y)<10)return;
  cancelTap();preventTapUntil=performance.now()+500;
- applyChoice(t.p,choice);reactionEffect(t.poster,choice);
+ const action=swipeAction(x,y,t.poster.clientWidth);
+ if(action==='Liked'||action==='Less'){
+  applyChoice(t.p,action);reactionEffect(t.poster,action);
+ }else if(action&&Math.abs(x)>Math.abs(y)){
+  const article=t.poster.closest('article');
+  const next=action==='next'?article.nextElementSibling:article.previousElementSibling;
+  if(!next){toast(action==='next'?'Last poster':'First poster');return}
+  const behavior=motionPreference.matches?'instant':'smooth';
+  if(mode==='swipe')feeds.scrollTo({top:[...feeds.children].indexOf(next)*feeds.clientHeight,behavior});
+  else next.scrollIntoView({block:'start',behavior});
+ }
 });
 feeds.addEventListener('click',e=>{
  if(e.detail&&e.target.closest('.poster')&&performance.now()<preventTapUntil){e.preventDefault();e.stopPropagation()}
@@ -1832,33 +1858,97 @@ const viewer=(()=>{
  };
  const svg=name=>'<svg viewBox="0 0 24 24" aria-hidden="true">'+glyph[name]+(['back','ahead'].includes(name)?'<text x="12" y="16.3" font-size="11.5" font-weight="700" stroke="none" fill="currentColor" text-anchor="middle">5</text>':'')+'</svg>';
  const control=(id,name,label)=>'<button type="button" id="'+id+'" aria-label="'+label+'" title="'+label+'">'+(name?svg(name):'')+'</button>';
- dlg.classList.add('cinema');
+ // A chapter has a name and a jump target. Keep the two film engines as
+ // the source of timings so that chapters made of multiple shots stay intact.
+ dlg.classList.add('cinema','quiet');
  dlg.insertAdjacentHTML('beforeend','<div id="noticeRef" aria-live="polite"><strong></strong><span></span></div>'+
-  '<div id="filmBar"><input type="range" id="filmTime" min="0" max="100" step="0.1" value="0" aria-label="Seek in explainer">'+
-  '<div id="transport">'+control('jumpBack','back','Back 5 seconds')+control('filmPlay','pause','Pause')+control('jumpAhead','ahead','Forward 5 seconds')+'</div>'+
-  '<div id="filmOptions">'+control('filmRate','','Change playback speed')+control('filmPoster','poster','Skip to summary')+'</div>'+
-  '<div id="filmSocial"></div></div>');
- const bar=$('#filmBar'),ref=$('#noticeRef'),scrub=$('#filmTime'),transport=$('#transport');
- transport.prepend($('#previous'));transport.append($('#next'));
+  '<div id="filmBar">'+
+  '<div id="transport" role="group" aria-label="Playback">'+control('jumpBack','back','Back 5 seconds (J)')+control('filmPlay','pause','Pause')+control('jumpAhead','ahead','Forward 5 seconds (L)')+control('filmRate','','Increase speed')+'</div>'+
+  '<nav id="filmParts" aria-label="Story chapters"></nav>'+
+  '<div id="filmSocial" role="group" aria-label="Story actions"></div></div>'+
+  '<div id="gestureGuide" aria-hidden="true"></div>');
+ const bar=$('#filmBar'),ref=$('#noticeRef'),parts=$('#filmParts'),transport=$('#transport'),guide=$('#gestureGuide');
+ transport.prepend($('#previous'));$('#filmRate').before($('#next'));
  $('#previous').innerHTML=svg('prev');$('#next').innerHTML=svg('next');
  $('#filmSocial').append($('#rLike'),$('#rShare'),$('#rSave'));
  let hideBar,fast=0,observePlayer=null,activeTime=0,runTime=0;
+ let guideTimer,guideShown=false,lastPart=-1,partButtons=[],partData=[];
+ const guideKey='snd-reader-guide-1';
+ const touchUI=()=>matchMedia('(pointer: coarse)').matches||(!matchMedia('(hover:hover)').matches&&navigator.maxTouchPoints>0);
+ const direction=(deg)=>'<svg class="gestureArrow" viewBox="0 0 80 64" aria-hidden="true"><g transform="rotate('+deg+' 40 32)"><circle cx="15" cy="32" r="8" fill="currentColor" stroke="none"/><path d="M30 32H68M52 16L68 32 52 48"/></g></svg>';
+ const tip=(symbol,action,how)=>'<div class="guideTip"><div>'+symbol+'</div><b>'+action+'</b><span>'+how+'</span></div>';
+ const keyCap=text=>'<kbd>'+text+'</kbd>';
+ function showGuide(force=false){
+  if(!dlg.open||!readerPlayer?.player||readerPlayer.chapter.active||document.hidden)return;
+  const touch=touchUI(),key=guideKey+(touch?'-touch':'-desktop');
+  if(!force){
+   if(guideShown)return;
+   try{if(localStorage.getItem(key))return}catch{}
+   if(!dlg.classList.contains('quiet'))return;
+  }
+  const manual=readerPlayer.player.manual;
+  clearTimeout(hideBar);clearTimeout(guideTimer);
+  guide.classList.toggle('touch',touch);
+  const speed=manual?'Next section':'Faster';
+  const left=manual?'Previous section':'Back 5 seconds';
+  guide.innerHTML=touch?
+   '<div class="gesturePairs">'+tip(direction(-135),'Not interested','Swipe up-left')+tip(direction(-45),'Like','Swipe up-right')+
+    tip(direction(180),'Previous story','Swipe left')+tip(direction(0),'Next story','Swipe right')+'</div>'+
+   '<div class="tapZones">'+tip(svg('back'),left,'Tap left')+tip(svg(manual?'next':'pause'),manual?'Next':'Play / pause','Tap centre')+
+    tip(manual?svg('next'):'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5l7 7-7 7M12 5l7 7-7 7"/></svg>',speed,manual?'Tap right':'Repeat right taps')+'</div>'+
+   '<p>Double-tap the centre to like</p>':
+   '<div class="guideLead">'+
+   '<svg viewBox="0 0 90 74" aria-hidden="true"><path d="M30 9v45l12-11 12 22 10-6-13-21 18-2Z" fill="currentColor" stroke="none"/><path d="M21 15H9m14 10-8 8M14 1l8 6M40 9l7-7"/></svg>'+
+   '<b>Move the mouse to show controls</b><span>Click a chapter to go straight to it</span></div>'+
+   '<div class="deskKeys">'+tip(keyCap('←')+keyCap('→'),'Change story','Arrows or scroll')+
+    tip(keyCap('Space'),manual?'Next chapter':'Play / pause','Or click the film')+
+    tip(keyCap('J')+keyCap('L'),manual?'Change chapter':'Back / forward',manual?'One at a time':'5 seconds')+
+    (manual?'':tip(keyCap('S'),'Speed','Press to increase'))+tip(keyCap('Esc'),'Exit','Return to the page')+'</div>';
+  dlg.classList.add('quiet','teaching');
+  guideShown=true;
+  try{localStorage.setItem(key,'1')}catch{}
+  syncPlayers();
+  guideTimer=setTimeout(()=>endGuide(),touch?6200:5100);
+ }
+ function endGuide(){
+  clearTimeout(guideTimer);
+  if(!dlg.classList.contains('teaching'))return;
+  dlg.classList.remove('teaching');
+  syncPlayers();
+ }
  function showBar(){
-  clearTimeout(hideBar);dlg.classList.remove('quiet');
-  if(!dlg.open||!readerPlayer?.player||readerPlayer.chapter.active||!readerPlayer.player.playing)return;
+  if(!dlg.open)return;
+  endGuide();
+  clearTimeout(hideBar);if(dlg.classList.contains('quiet'))drawParts();dlg.classList.remove('quiet');
   hideBar=setTimeout(()=>{
-   if(!dlg.open||panel.open||bar.matches(':hover')||bar.querySelector(':focus-visible'))return;
+   if(!dlg.open||panel.open||(bar.matches(':hover')&&matchMedia('(hover:hover)').matches)||
+      bar.querySelector(':focus-visible')||heldPointers.size)return;
    dlg.classList.add('quiet');
-  },3000);
+  },3200);
+ }
+ function drawParts(){
+  if(!partData.length)return;
+  const poster=readerPlayer?.chapter?.active;
+  let currentPart=poster?partData.length:0;
+  if(!poster)while(currentPart+1<partData.length&&activeTime>=partData[currentPart+1].at)currentPart++;
+  if(lastPart!==currentPart){
+   partButtons.forEach((el,i)=>{
+    el.setAttribute('aria-current',i===currentPart?'step':'false');
+    el.classList.toggle('complete',i<currentPart);
+    el.style.removeProperty('--done');
+   });
+   lastPart=currentPart;
+  }
+  if(!poster){
+   const at=partData[currentPart].at,end=partData[currentPart+1]?.at||runTime;
+   const pct=end>at?clamp((activeTime-at)/(end-at),0,1):0;
+   partButtons[currentPart].style.setProperty('--done',Math.round(pct*100)+'%');
+  }
  }
  function timeline(t,duration){
+  const changed=Math.floor(activeTime*12)!==Math.floor(t*12);
   activeTime=t;runTime=duration;
-  const val=Math.min(t,duration).toFixed(1);
-  if(scrub.dataset.time!==val){
-   scrub.dataset.time=val;
-   scrub.max=duration;scrub.value=val;
-   scrub.style.setProperty('--played',(100*t/duration)+'%');
-  }
+  if(changed&&!dlg.classList.contains('quiet'))drawParts();
  }
  function drawTools(){
   const s=readerPlayer,poster=s?.chapter?.active;
@@ -1872,23 +1962,41 @@ const viewer=(()=>{
   const rate=fast||storySpeed;
   $('#filmRate').textContent=rate+'×';
   $('#filmRate').classList.toggle('boost',!!fast);
-  button('#filmRate','Playback speed '+rate+'× · click to change');
+  button('#filmRate','Playback speed '+rate+'× · change speed (S)');
   dlg.classList.toggle('noTimeline',!film||!!poster||!!film.manual);
   dlg.classList.toggle('stillOnly',!film);
-  $('#filmPlay').disabled=!film;
-  showBar();
+  action.disabled=!film;
+  drawParts();
  }
  function resetTools(){
-  clearTimeout(hideBar);observePlayer?.disconnect();fast=0;
-  activeTime=runTime=0;delete scrub.dataset.time;scrub.value=0;scrub.style.setProperty('--played','0%');
-  dlg.classList.remove('quiet');dlg.classList.add('noTimeline','stillOnly');
+  clearTimeout(hideBar);clearTimeout(guideTimer);observePlayer?.disconnect();fast=0;
+  activeTime=runTime=0;partData=[];partButtons=[];lastPart=-1;parts.replaceChildren();
+  dlg.classList.remove('teaching');dlg.classList.add('quiet','noTimeline','stillOnly');
  }
  function readyTools(s){
   if(!s.full||s.dead)return;
+  partData=s.player.chapters;
+  const nativeTabs=s.el.shadowRoot.querySelectorAll('#chapters button');
+  partButtons=[...partData,{title:'Summary'}].map(({title},i)=>{
+   const btn=document.createElement('button'),poster=i===partData.length;
+   btn.type='button';btn.title=title;btn.setAttribute('aria-label','Jump to '+title);
+   if(poster)btn.id='filmPoster';
+   btn.innerHTML=(poster?svg('poster'):'<span class="number">'+String(i+1).padStart(2,'0')+'</span>')+
+    '<span class="partName">'+esc(title)+'</span><i></i>';
+   btn.onclick=()=>{
+    if(s.dead||travelling)return;
+    if(poster)s.chapter.jump(false);
+    else if(s.player.manual||s.chapter.active)nativeTabs[i].click();
+    else seek(partData[i].at);
+    drawTools();showBar();
+   };
+   parts.append(btn);return btn;
+  });
   observePlayer=new MutationObserver(drawTools);
   observePlayer.observe(s.el,{attributes:true,attributeFilter:['class']});
   observePlayer.observe(s.el.shadowRoot.querySelector('#play'),{attributes:true,attributeFilter:['aria-label']});
   drawTools();
+  showGuide();
  }
  function playPause(){
   const s=readerPlayer;if(!s?.player)return;
@@ -1908,28 +2016,32 @@ const viewer=(()=>{
   if(readerPlayer?.player?.manual){readerPlayer.player.step(delta);return}
   seek(activeTime+delta);message(delta<0?'−5 s':'+5 s',550);
  }
- function boost(){
-  if(!readerPlayer?.player||readerPlayer.chapter.active)return;
-  if(readerPlayer.player.manual){readerPlayer.player.step(1);return}
-  fast=fast?0:storySpeed>=2?3:2;
-  if(!readerPlayer.player.playing)playPause();
+ function faster(){
+  const s=readerPlayer;
+  if(!s?.player||s.chapter.active)return;
+  if(s.player.manual){s.player.step(1);return}
+  const currentRate=fast||storySpeed;
+  fast=rates.find(n=>n>currentRate)||(storySpeed===rates.at(-1)?rates[0]:0);
+  if(!s.player.playing)playPause();
   drawTools();message((fast||storySpeed)+'×',700);
  }
  $('#filmPlay').onclick=playPause;
- $('#filmPoster').onclick=()=>{readerPlayer?.chapter?.jump(false);drawTools()};
  $('#jumpBack').onclick=()=>skip(-5);$('#jumpAhead').onclick=()=>skip(5);
  $('#filmRate').onclick=()=>{
-  if(fast)fast=0;
-  else setSpeed(rates[(rates.indexOf(storySpeed)+1)%rates.length]);
+  const rate=fast||storySpeed;fast=0;
+  setSpeed(rates[(rates.indexOf(rate)+1)%rates.length]);
   drawTools();
  };
- scrub.oninput=()=>seek(Number(scrub.value));
- scrub.onkeydown=e=>{if(e.key!=='Escape')e.stopPropagation()};
- dlg.addEventListener('pointermove',e=>{if(e.pointerType==='mouse')showBar()});
+ dlg.addEventListener('pointermove',e=>{
+  if(e.pointerType==='mouse'||e.pointerType==='pen')showBar();
+ });
  dlg.addEventListener('pointerdown',showBar);
- dlg.addEventListener('focusin',showBar);
- bar.addEventListener('pointerleave',showBar);
- panel.addEventListener('close',showBar);
+ dlg.addEventListener('pointerup',showBar);
+ dlg.addEventListener('pointercancel',showBar);
+ bar.addEventListener('pointerleave',()=>{if(!dlg.classList.contains('quiet'))showBar()});
+ bar.addEventListener('focusout',()=>{if(!dlg.classList.contains('quiet'))showBar()});
+ panel.addEventListener('close',()=>{if(dlg.open)showBar()});
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&dlg.open)showGuide()});
 
  let storyToken=0;
  function closeStory(){
@@ -1996,7 +2108,7 @@ const viewer=(()=>{
 
   dlg.style.setProperty('--glow',colors[story.topic]||'52,119,150');
   $('#previous').disabled=index===0;$('#next').disabled=index===list.length-1;
-  $('.swipehint').textContent='← Not interested   ·   ↕ Posters   ·   Like →';
+  $('.swipehint').textContent='← Previous · Next → · ↖ Not interested · ↗ Like · Tap right for speed · Double-tap centre to like';
   button('#rSave',saved?'Remove from Saved':'Save',saved);
   button('#rLike',liked?'Remove from Liked':'Like',liked);
   // A film gets the connection first. mountStory calls loadNearby once it is ready.
@@ -2080,6 +2192,7 @@ const viewer=(()=>{
    if(automatic&&(summariesOnly||!automatic.chapter?.complete||automatic!==readerPlayer||document.hidden||panel.open||!autoNext||!fx.enabled()||pointers.size))return;
    closeStory();print.replaceChildren(photo);
    index=next;activePost=current();pausedId='';fit();refresh();address(current());openStory();
+   if(!automatic)showBar();
    if(!dlg.contains(document.activeElement)&&!panel.open)dlg.focus({preventScroll:true});
   }catch{if(token===generation)message('Could not load this poster. Try again.')}
   finally{
@@ -2160,6 +2273,11 @@ const viewer=(()=>{
  }
  function tap(x,y,touch){
   if(zoom>1){setZoom(1);return}
+  // Right-side taps are individual speed commands, even in a fast sequence.
+  if(touch&&readerPlayer?.player&&!readerPlayer.chapter.active&&
+     (x-stage.getBoundingClientRect().left)/stage.clientWidth>.62){
+   clearTap();faster();return
+  }
   if(lastTap&&Math.hypot(lastTap.x-x,lastTap.y-y)<46){clearTap();like();return}
   clearTap();lastTap={x,y};
   timer=setTimeout(()=>{
@@ -2168,7 +2286,7 @@ const viewer=(()=>{
    if(!dlg.classList.contains('skiMode')||readerPlayer?.chapter?.active){setZoom(2.25,x,y);return}
    const fraction=(x-stage.getBoundingClientRect().left)/stage.clientWidth;
    if(touch&&fraction<.38)skip(-5);
-   else if(touch&&fraction>.62)boost();
+   else if(touch&&fraction>.62)faster();
    else playPause();
   },285);
  }
@@ -2182,7 +2300,7 @@ const viewer=(()=>{
  stage.addEventListener('contextmenu',e=>{if(swipe?.touch)e.preventDefault()});
  stage.addEventListener('pointerdown',e=>{
   if(travelling||e.button!==0||controlEvent(e))return;
-  cancelHold();resetCue();stage.setPointerCapture(e.pointerId);
+  cancelHold();resetCue();message('');stage.setPointerCapture(e.pointerId);
   pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
   if(pointers.size===1){
    ignoreTap=false;
@@ -2208,10 +2326,10 @@ const viewer=(()=>{
   if(ignoreTap)return;
   const x=e.clientX-swipe.x,y=e.clientY-swipe.y;
   if(Math.hypot(x,y)>8){clearTap();cancelHold()}
-  if(swipe.touch&&swipe.zoom===1){
-   const kind=swipeChoice(x,y,w);
-   if(!kind)resetCue();
-   else{cue.hidden=false;cue.dataset.kind=kind;cue.textContent=kind==='Liked'?'♥ Like':'− Not interested'}
+  if(swipe.zoom===1){
+   const kind=swipeAction(x,y,stage.clientWidth);
+   if(kind!=='Liked'&&kind!=='Less')resetCue();
+   else{cue.hidden=false;cue.dataset.kind=kind;cue.textContent=kind==='Liked'?'↗ Like':'↖ Not interested'}
   }
   if(zoom>1){dx=swipe.dx+x;dy=swipe.dy+y;transform()}
  });
@@ -2222,23 +2340,20 @@ const viewer=(()=>{
   if(pointers.size||!swipe)return;
   const s=swipe;swipe=null;if(ignoreTap||travelling)return;
   const x=e.clientX-s.x,y=e.clientY-s.y,distance=Math.hypot(x,y);
-  const verticalGesture=Math.abs(y)>Math.abs(x);
   if(distance<9&&s.poster&&performance.now()-s.time<600){tap(e.clientX,e.clientY,s.touch||phone.matches);return}
-  if(s.zoom>1||distance<Math.min(55,Math.max(28,(verticalGesture?h:w)*.068)))return;
-  if(s.touch){
-   if(Math.abs(x)>Math.abs(y)){
-    const choice=swipeChoice(x,y,w);
-    if(choice==='Liked')like();
-    if(choice==='Less')applyChoice(current(),'Less');
-    if(choice)reactionEffect(print,choice);
-    return;
-   }
-   if(Math.abs(y)<Math.abs(x)*1.15)return;
+  if(s.zoom>1)return;
+  clearTap();
+  const action=swipeAction(x,y,stage.clientWidth);
+  if(action==='Liked')like();
+  else if(action==='Less'){
+   applyChoice(current(),'Less');
+   message('Not interested',950);
   }
-  move((verticalGesture?y:x)<0?1:-1);
+  else if(action)move(action==='next'?1:-1);
  }
  ['pointerup','pointercancel','lostpointercapture'].forEach(n=>stage.addEventListener(n,endPointer));
  dlg.addEventListener('wheel',e=>{
+  if(!panel.open)showBar();
   if(e.ctrlKey||e.metaKey||panel.open)return;
   e.preventDefault();
   const delta=(Math.abs(e.deltaX)>Math.abs(e.deltaY)?e.deltaX:e.deltaY)*(e.deltaMode===1?16:e.deltaMode===2?stage.clientHeight:1);
@@ -2253,6 +2368,10 @@ const viewer=(()=>{
  },{passive:false});
  document.addEventListener('keydown',e=>{
   if(!dlg.open||panel.open||e.ctrlKey||e.metaKey||e.altKey)return;
+  if(e.key==='?'){e.preventDefault();showGuide(true);return}
+  if(e.key==='Escape')return;
+  showBar();
+  if(e.key.toLowerCase()==='s'&&!e.repeat){e.preventDefault();if(!$('#filmRate').disabled&&!dlg.classList.contains('noTimeline'))$('#filmRate').click();return}
   if(e.key===' '||e.code==='Space'){
    if(e.target.closest('button')&&e.target!==$('#exitReader'))return;
    e.preventDefault();if(!e.repeat)playPause();return
@@ -2270,7 +2389,21 @@ const viewer=(()=>{
  },true);
  dlg.addEventListener('click',e=>e.stopPropagation());
 
- $('#exitReader').onclick=()=>exit();
+ const closeButton=$('#exitReader');
+ closeButton.onclick=()=>exit();
+ // A quick touch following a swipe can end without a synthetic click.
+ let closeTouch=null;
+ closeButton.addEventListener('touchstart',e=>{
+  closeTouch=e.touches.length===1?e.touches[0]:null;
+ },{passive:true});
+ closeButton.addEventListener('touchcancel',()=>{closeTouch=null});
+ closeButton.addEventListener('touchend',e=>{
+  const start=closeTouch,end=e.changedTouches[0];closeTouch=null;
+  if(!start||e.touches.length||start.identifier!==end.identifier)return;
+  if(Math.hypot(start.clientX-end.clientX,start.clientY-end.clientY)>12)return;
+  if(e.cancelable)e.preventDefault();
+  exit();
+ },{passive:false});
  $('#next').onclick=()=>move(1);$('#previous').onclick=()=>move(-1);
  $('#rIn').onclick=()=>setZoom(zoom*1.5);$('#rOut').onclick=()=>setZoom(zoom/1.5);$('#rFit').onclick=()=>setZoom(1);
  $('#rSave').onclick=()=>mark('Saved');$('#rLike').onclick=()=>mark('Liked');

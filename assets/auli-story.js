@@ -342,7 +342,8 @@ document.addEventListener('visibilitychange',run);
 setPlay(false);refit();
 document.fonts.ready.then(refit);
 return {
- get playing(){return wantsPlay},
+ chapters:sections.map((title,i)=>({title,at:timings[i]})),
+  get playing(){return wantsPlay},
  seek(t){
   if(t>=timings.at(-1)){summary.jump(false);return}
   if(summary.active)summary.leave();
