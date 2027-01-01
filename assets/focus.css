@@ -372,3 +372,12 @@
 @media(max-aspect-ratio:6/5),(max-width:899px),(max-height:509px){
  #reader.cinema.recapMode #recapRight #recapStatus{display:none}
 }
+
+/* Uncropped still posters use the same safe area as film summaries. */
+#reader.cinema.stillOnly.recapMode:not(.enlarged) #print{
+ position:absolute;inset:var(--sheet-top,var(--cap)) var(--sheet-side,0px) calc(var(--belt) + var(--sheet-extra,0px));
+ width:auto;height:auto;place-self:stretch
+}
+#reader.cinema.stillOnly.recapMode:not(.enlarged) #print img{background:transparent;box-shadow:none}
+#reader.cinema.stillOnly.recapMode #recapLeft .reader-brand:disabled{opacity:1;cursor:default}
+#reader.cinema.stillOnly #filmParts:empty{visibility:hidden}

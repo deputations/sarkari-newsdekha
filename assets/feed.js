@@ -677,7 +677,7 @@ function stories(exclude){
 }
 function imageTag(p,i){return `<img draggable="false" src="${displayImage(p)}" width="1600" height="2000" alt="${esc(p.imageAlt||p.title)}" loading="${i<2?'eager':'lazy'}" fetchpriority="${i===0?'high':'auto'}" decoding="async">`}
 // Opt in only when a corresponding animated edition has been authored.
-const animatedIds=new Set(['emergency','portal','ehrms','chess','women','training','transfers','deputy','director','auli','uttarkashi-harsil','sikkim-gangtok']);
+const animatedIds=new Set(['emergency','portal','ehrms','training','transfers','auli','uttarkashi-harsil','sikkim-gangtok']);
 // Custom canvas films. Each one is fetched only when its own post is opened.
 const films={
  transfers:()=>import('./stories/transfers-film.js?v=3').then(m=>m.drawTransfers),
@@ -1466,7 +1466,7 @@ document.addEventListener('click',e=>{
   hideBrowse();
  }
  if(d.page){change(d.page);return}
- if(d.jump){if(hasStory(get(d.jump)))viewer.start(get(d.jump));else jump(d.jump);return}
+ if(d.jump){if(online&&get(d.jump))viewer.start(get(d.jump));else jump(d.jump);return}
  if(d.topic!==undefined){panel.close();change('Feed',d.topic);return}
  if(d.mode){changeMode(d.mode);return}
  if(d.filter!==undefined){change('Feed',d.filter);return}
@@ -1889,10 +1889,16 @@ const viewer=(()=>{
  auto.id='recapAuto';auto.type='button';auto.className='readingSwitch';
  auto.setAttribute('role','switch');auto.setAttribute('aria-label','Auto-next');
  auto.innerHTML='<span>Auto-next</span><i aria-hidden="true"></i>';
- auto.onclick=()=>readerPlayer?.el.shadowRoot?.querySelector('#autoNext')?.click();
+ auto.onclick=()=>{
+  if(!still){readerPlayer?.el.shadowRoot?.querySelector('#autoNext')?.click();return}
+  autoNext=!autoNext;still.paused=!autoNext;
+  try{localStorage.setItem('snd-auto-next',autoNext?'on':'off')}catch{}
+  refreshSwitches();updateStill();
+ };
  const status=document.createElement('button');
  status.id='recapStatus';status.type='button';
  status.onclick=()=>{
+  if(still){still.paused=!still.paused;updateStill();return}
   const s=readerPlayer;
   if(!s?.chapter?.active||!autoNext||summariesOnly||s.chapter.complete)return;
   const play=!s.player.playing;
@@ -1901,7 +1907,10 @@ const viewer=(()=>{
  };
  const sourceLink=document.createElement('a');
  sourceLink.id='notificationPDF';sourceLink.target='_blank';sourceLink.rel='noopener noreferrer';
- sourceLink.onclick=()=>readerPlayer?.chapter?.jump(false);
+ sourceLink.onclick=()=>{
+  if(still){still.paused=true;updateStill()}
+  else readerPlayer?.chapter?.jump(false);
+ };
  const storyName=document.createElement('h2');storyName.id='summaryTitle';
  brand.title='Replay explainer';brand.setAttribute('aria-label','Replay explainer');
  brand.onclick=()=>{if(!travelling&&readerPlayer?.chapter?.active)playPause()};
@@ -2101,16 +2110,46 @@ const viewer=(()=>{
  panel.addEventListener('close',()=>{if(dlg.open)showBar()});
  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&dlg.open)showGuide()});
 
- let storyToken=0;
+ // Standalone posters never mount a film. Only continue a running auto-next
+ // sequence on arrival, so a manually opened notice stays up for reading.
+ let storyToken=0,still=null;
+ function updateStill(){
+  if(!still)return;
+  const last=index===list.length-1;
+  const enabled=autoNext&&!summariesOnly&&!last&&!reduce.matches;
+  status.disabled=!enabled;
+  const text=last?'End of list':!enabled?'Auto-next off':still.paused?'Resume auto-next':
+    'Next in '+Math.ceil(still.remaining/1000)+'s · Pause';
+  if(status.textContent!==text)status.textContent=text;
+ }
+ function openStill(continueReading){
+  dlg.classList.add('recapMode');
+  brand.disabled=true;brand.removeAttribute('title');brand.setAttribute('aria-label','Sarkari News Dekha');
+  auto.setAttribute('aria-checked',String(autoNext));
+  still={paused:!continueReading,remaining:15000,last:performance.now()};
+  updateStill();
+  still.timer=setInterval(()=>{
+   const now=performance.now(),dt=Math.min(350,now-still.last);still.last=now;
+   updateStill();
+   if(still.paused||status.disabled||travelling||document.hidden||panel.open||zoom>1||
+      heldPointers.size||now-interactionTime<450||!print.firstElementChild?.naturalWidth)return;
+   still.remaining-=dt;
+   if(still.remaining<=0){still.remaining=15000;move(1,still)}
+  },250);
+ }
  function closeStory(){
+  if(still){
+   clearInterval(still.timer);still=null;
+   brand.disabled=false;brand.title='Replay explainer';brand.setAttribute('aria-label',brand.title);
+  }
   resetTools();
   $('#introSkip')?.remove();storyToken++;unmountStory(readerPlayer);readerPlayer=null;
-  dlg.classList.remove('skiMode','skiPending');
+  dlg.classList.remove('skiMode','skiPending','recapMode');
  }
- function openStory(showRecap=false){
+ function openStory(showRecap=false,continueReading=false){
   closeStory();
   if(!dlg.open)return;
-  if(!showExplainer(current())){dlg.classList.add('recapMode');return}
+  if(!showExplainer(current())){openStill(continueReading);return}
   const token=storyToken;
   dlg.classList.add('skiPending');
   const ready=()=>{
@@ -2249,9 +2288,10 @@ const viewer=(()=>{
    const photo=await loadPhoto(list[next]);
    if(generation!==token||!dlg.open)return;
    clearTimeout(loading);message('');
-   if(automatic&&(summariesOnly||!automatic.chapter?.complete||automatic!==readerPlayer||document.hidden||panel.open||!autoNext||!fx.enabled()||pointers.size))return;
+   if(automatic&&(summariesOnly||document.hidden||panel.open||!autoNext||!fx.enabled()||pointers.size||zoom>1))return;
+   if(automatic&&(automatic===still?still.paused:automatic!==readerPlayer||!automatic.chapter?.complete))return;
    closeStory();print.replaceChildren(photo);
-   index=next;activePost=current();pausedId='';fit();refresh();address(current());openStory();
+   index=next;activePost=current();pausedId='';fit();refresh();address(current());openStory(false,!!automatic);
    if(!automatic)showBar();
    if(!dlg.contains(document.activeElement)&&!panel.open)dlg.focus({preventScroll:true});
   }catch{if(token===generation)message('Could not load this poster. Try again.')}
@@ -2511,7 +2551,7 @@ window.addEventListener('hashchange',()=>{if(location.hash.startsWith('#post-'))
 const direct=requestedPoster();
 // A direct film link opens in the reader. Its feed is built on exit,
 // so no offscreen posters compete with the opening or the full-size recap.
-if(!isFilm(direct)&&!atBrowseURL())render();
+if(!isFilm(direct)&&(!direct||hasStory(direct))&&!atBrowseURL())render();
 const startingList=direct?posts:feedOrder;
 const firstPost=direct||startingList[0];
 history.scrollRestoration='manual';
