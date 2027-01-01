@@ -1161,7 +1161,11 @@ function mountStory(holder,post,full,showRecap=false){
     post.id==='auli'?import('./auli-story.js?v=8'):import('./stories/player.js?v=13'),
     isFilm(post)?films[post.id]():null
    ]);
-   if(s.dead||!showExplainer(post)||!holder.isConnected||(!full&&!s.visible))return;
+   if(s.dead||!holder.isConnected||(!full&&!s.visible))return;
+   if(!showExplainer(post)){
+    if(full)$('#reader').classList.replace('skiPending','recapMode');
+    return;
+   }
    holder.append(el);
    s.player=module.mount(el,{
     post,drawFilm,
@@ -1178,7 +1182,9 @@ function mountStory(holder,post,full,showRecap=false){
     }
    });
    if(full){
-    $('#reader').classList.add('skiMode');
+    // The poster can decode before the player. Keep it hidden through the
+    // asynchronous imports, switching directly to the mounted film.
+    $('#reader').classList.replace('skiPending','skiMode');
     if(isFilm(post))viewer.loadNearby();
    }
    addAutoSwitch(s);
@@ -1190,7 +1196,11 @@ function mountStory(holder,post,full,showRecap=false){
   }catch(err){
    if(s.dead)return;
    unmountStory(s);
-   if(full){$('#reader').classList.add('recapMode');viewer.notify('Explainer unavailable. Showing the poster.');viewer.resumeBackground();viewer.loadNearby()}
+   if(full){
+    $('#reader').classList.remove('skiPending');
+    $('#reader').classList.add('recapMode');
+    viewer.notify('Explainer unavailable. Showing the poster.');viewer.resumeBackground();viewer.loadNearby();
+   }
   }finally{s.loading=false}
  }
  if(full)load();
@@ -2153,8 +2163,8 @@ const viewer=(()=>{
   const token=storyToken;
   dlg.classList.add('skiPending');
   const ready=()=>{
-   if(token!==storyToken||!dlg.open||!showExplainer(current()))return;
-   dlg.classList.remove('skiPending');
+   if(token!==storyToken||!dlg.open)return;
+   if(!showExplainer(current())){dlg.classList.remove('skiPending');openStill(continueReading);return}
    readerPlayer=mountStory(stage,current(),true,showRecap);
   };
   const intro=print.getAnimations?.().find(a=>a.playState==='running'||a.pending);
