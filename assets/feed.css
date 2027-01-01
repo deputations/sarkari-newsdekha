@@ -100,8 +100,8 @@ body:has(dialog[open]){overflow:hidden}
  .layout:has(#feed>.post) .side-story{min-height:max(152px,10.8vw)}
  /* Let the player recompose for landscape, reserving the site and post headers.
     Printed summaries keep their full aspect ratio and their own control strip. */
- #feed .skiCard:has(>.skiView:not(.recapping)){max-height:max(400px,calc(100svh - var(--head) - 140px))}
- #feed .skiCard:has(>.skiView:not(.recapping))>img{height:100%;object-fit:contain}
+ #feed .skiCard:is(.skiPending,:has(>.skiView:not(.recapping))){max-height:max(400px,calc(100svh - var(--head) - 140px))}
+ #feed .skiCard:is(.skiPending,:has(>.skiView:not(.recapping)))>img{height:100%;object-fit:contain}
  #feed .skiCard:has(>.recapping){aspect-ratio:auto;padding-bottom:38px}
 }
 @media(min-width:1440px){
@@ -588,7 +588,8 @@ dialog.library[open]{display:flex;flex-direction:column;width:min(764px,96vw);he
 .skiView{position:absolute;inset:0;z-index:2;visibility:hidden;overflow:hidden;background:#06172c}
 .skiView.loaded{visibility:visible}
 .skiCard{aspect-ratio:4/5;cursor:zoom-in}
-.skiCard:has(.loaded)>img{visibility:hidden}
+.skiCard.skiPending{background:#06172c}
+.skiCard.skiPending>img,.skiCard:has(.loaded)>img{visibility:hidden}
 #reader.skiMode .readerZoom,#reader.skiMode #readerHelp,#reader.skiMode .filaments,#reader.skiMode .dust{display:none}
 #reader.skiPending #print,#reader.skiMode #print{visibility:hidden}
 #stage>.skiView{inset:0 max(198px,17vw);border-radius:17px;box-shadow:0 4px 50px #030b1d55}

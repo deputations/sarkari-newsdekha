@@ -737,7 +737,7 @@ function setReading(on,persist=true){
  }
  if(on&&$('#introSkip'))$('#introSkip').click();
  for(const s of [...feedPlayers,readerPlayer]){
-  if(!s?.player||s.dead)continue;
+  if(!s?.player||s.dead){s?.updatePending?.();continue}
   s.el.classList.toggle('reading',on);
   if(on)s.chapter.jump(false);
   else if(s.chapter.active){
@@ -847,7 +847,13 @@ function addAutoSwitch(s){
  group.insertBefore(toggle,root.querySelector('#play'));
  refreshSwitches();
 }
-motionPreference.addEventListener('change',e=>{if(e.matches){autoNext=false;refreshSwitches()}});
+motionPreference.addEventListener('change',e=>{
+ if(e.matches){autoNext=false;refreshSwitches()}
+ for(const s of feedPlayers){
+  s.updatePending?.();
+  if(s.inView&&!$('#reader').open)s.load();
+ }
+});
 window.addEventListener('storage',e=>{
  if(e.key==='snd-auto-next'){autoNext=e.newValue!=='off'&&!motionPreference.matches;refreshSwitches()}
 });
@@ -1146,7 +1152,7 @@ function syncPlayers(){
 }
 function unmountStory(s){
  if(!s)return;
- s.dead=true;s.chapter?.dispose();s.observer?.disconnect();s.player?.dispose();s.el.remove();
+ s.dead=true;s.updatePending?.();s.chapter?.dispose();s.observer?.disconnect();s.player?.dispose();s.el.remove();
  if(s.full)$('#reader').classList.remove('skiMode');
 }
 function mountStory(holder,post,full,showRecap=false){
@@ -1154,14 +1160,14 @@ function mountStory(holder,post,full,showRecap=false){
  el.className=full?'skiView immersive':'skiView';el.setAttribute('role','region');el.setAttribute('aria-label',post.title+' · Animated story');
  const s={el,full,visible:full,dead:false};
  async function load(){
-  if(s.dead||s.loading||s.player)return;
+  if(s.dead||s.loading||s.player||(!full&&!showExplainer(post)))return;
   s.loading=true;
   try{
    const [module,drawFilm]=await Promise.all([
     post.id==='auli'?import('./auli-story.js?v=8'):import('./stories/player.js?v=13'),
     isFilm(post)?films[post.id]():null
    ]);
-   if(s.dead||!holder.isConnected||(!full&&!s.visible))return;
+   if(s.dead||!holder.isConnected||(!full&&!s.inView))return;
    if(!showExplainer(post)){
     if(full)$('#reader').classList.replace('skiPending','recapMode');
     return;
@@ -1189,6 +1195,7 @@ function mountStory(holder,post,full,showRecap=false){
    }
    addAutoSwitch(s);
    el.classList.add('loaded');
+   s.updatePending?.();
    el.classList.toggle('reading',summariesOnly);
    if(summariesOnly||showRecap)s.chapter.jump(!summariesOnly&&!full);
    if(full)viewer.readyTools(s);
@@ -1205,10 +1212,16 @@ function mountStory(holder,post,full,showRecap=false){
  }
  if(full)load();
  else if(window.IntersectionObserver){
+  // Reserve the player before the first scroll or paint, even on cached images.
+  s.updatePending=()=>holder.classList.toggle('skiPending',
+   !s.dead&&!s.player&&!summariesOnly&&showExplainer(post));
+  s.updatePending();
   s.observer=new IntersectionObserver(([entry])=>{
    if(s.dead)return;
-   s.visible=entry.isIntersecting&&entry.intersectionRatio>=.35;
-   if(s.visible&&!$('#reader').open)load();
+   // Begin loading at the edge. Keep the existing playback threshold.
+   s.inView=entry.isIntersecting;
+   s.visible=s.inView&&entry.intersectionRatio>=.35;
+   if(s.inView&&!$('#reader').open)load();
    syncPlayers();
   },{threshold:[0,.35]});
   s.observer.observe(holder);
@@ -1226,7 +1239,7 @@ function feedAnimation(){
 }
 new MutationObserver(()=>{
  if(!panel.isConnected)return;
- if(!$('#reader').open)for(const s of feedPlayers)if(s.visible)s.load();
+ if(!$('#reader').open)for(const s of feedPlayers)if(s.inView)s.load();
  syncPlayers()
 }).observe($('#reader'),{attributes:true,attributeFilter:['open']});
 document.addEventListener('visibilitychange',syncPlayers);
